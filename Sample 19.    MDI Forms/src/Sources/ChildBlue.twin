@@ -1,0 +1,33 @@
+[Description("")]
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA02")]
+[PredeclaredId]
+Class ChildBlue
+
+	Sub New()
+	End Sub
+    
+    Private Sub Cascade_Click()
+        MyMDIForm.Arrange(vbCascade)
+    End Sub
+    
+    Private Sub TileHorizontal_Click()
+        MyMDIForm.Arrange(vbTileHorizontal)
+    End Sub
+    
+    Private Sub TileVertical_Click()
+        MyMDIForm.Arrange(vbTileVertical)
+    End Sub
+    
+    Private Sub AddChildRed_Click()
+        With New ChildRed
+            .Show
+        End With
+    End Sub
+    
+    Private Sub AddChildBlue_Click()
+        With New ChildBlue
+            .Show
+        End With
+    End Sub
+    
+End Class

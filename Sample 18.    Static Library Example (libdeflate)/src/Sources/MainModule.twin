@@ -1,0 +1,89 @@
+
+' libdeflate static library example
+' With this example, the generated executable does not require any external DLL files as the libdeflate v1.19 code
+'  is linked statically into the executable.
+
+
+' This project contains the compiled object files (.a) from the libdeflate project (v1.19)
+'  (available in precompiled form from https://github.com/ebiggers/libdeflate/releases )
+' Please review the libdeflate MIT licence (COPYING.md included) and https://github.com/ebiggers/libdeflate
+
+#If Win64 Then
+    Import Library "/Miscellaneous/libdeflate_64.a" As libdeflate Link "stdlib"
+#Else
+     Import Library "/Miscellaneous/libdeflate_32.a" As libdeflate Link "stdlib"
+#End If
+ 
+Module MainModule
+    
+    Enum libdeflate_result
+        LIBDEFLATE_SUCCESS = 0
+        LIBDEFLATE_BAD_DATA = 1
+        LIBDEFLATE_SHORT_OUTPUT = 2
+        LIBDEFLATE_INSUFFICIENT_SPACE = 3
+    End Enum
+    
+    Declare PtrSafe Function libdeflate_crc32 CDecl Lib libdeflate (ByVal crc As Long, Data As Any, ByVal len As Long) As Long
+    Declare PtrSafe Function libdeflate_alloc_compressor CDecl Lib libdeflate (ByVal compression_level As Long) As LongPtr
+    Declare PtrSafe Function libdeflate_deflate_compress_bound CDecl Lib libdeflate (ByVal compressor As LongPtr, ByVal in_nbytes As LongPtr) As LongPtr
+    Declare PtrSafe Function libdeflate_deflate_compress CDecl Lib libdeflate (ByVal compressor As LongPtr, input As Any, ByVal in_nbytes As LongPtr, out As Any, ByVal out_nbytes_avail As LongPtr) As LongPtr
+    Declare PtrSafe Sub libdeflate_free_compressor CDecl Lib libdeflate (ByVal compressor As LongPtr)
+    Declare PtrSafe Function libdeflate_alloc_decompressor CDecl Lib libdeflate () As LongPtr
+    Declare PtrSafe Function libdeflate_deflate_decompress CDecl Lib libdeflate (ByVal decompressor As LongPtr, input As Any, ByVal in_nbytes As LongPtr, out As Any, ByVal out_nbytes_avail As LongPtr, ByRef actual_out_nbytes_ret As LongPtr) As libdeflate_result
+    Declare PtrSafe Sub libdeflate_free_decompressor CDecl Lib libdeflate (ByVal decompressor As LongPtr)
+            
+    Sub ReportData(ByVal reportName As String, data() As Byte, ByVal len As LongPtr)
+        Debug.Print reportName & " DATA (" & len & "bytes): " ;
+        Dim byteIndex As Long
+        For byteIndex = 0 To CLng(len) - 1
+            If data(byteIndex) < 10 Then Debug.Print "0" ;
+            Debug.Print Hex(data(byteIndex)) & " " ;
+            If byteIndex > 20 Then
+                Debug.Print "..." ;
+                Exit For
+            End If
+        Next
+        Debug.Print ""
+    End Sub
+    
+    Function DeflateData(input_data() As Byte, ByVal input_size As LongPtr, compressed_data() As Byte) As LongPtr
+        Dim compressor As LongPtr = libdeflate_alloc_compressor(12) ' max compression level is 12
+        Dim max_compressed_size As LongPtr = libdeflate_deflate_compress_bound(compressor, input_size)
+        ReDim compressed_data(CLng(max_compressed_size) - 1)
+        Dim compressed_size As LongPtr = libdeflate_deflate_compress(compressor, input_data(0), input_size, compressed_data(0), max_compressed_size)
+        libdeflate_free_compressor(compressor)
+        ReDim Preserve compressed_data(CLng(compressed_size) - 1)
+        Return compressed_size
+    End Function
+    
+    Function InflateData(compressed_data() As Byte, ByVal compressed_size As LongPtr, decompressed_data() As Byte, ByVal expectedOutputSize As LongPtr) As LongPtr
+        ReDim decompressed_data(CLng(expectedOutputSize))
+        Dim decompressor As LongPtr = libdeflate_alloc_decompressor()
+        Dim decompressed_size As LongPtr
+        libdeflate_deflate_decompress(decompressor, compressed_data(0), compressed_size, decompressed_data(0), expectedOutputSize, decompressed_size)
+        libdeflate_free_decompressor(decompressor)
+        Debug.Assert decompressed_size = expectedOutputSize
+        Return decompressed_size
+    End Function
+    
+    Sub Main()
+
+        Dim input_data() As Byte
+        input_data = "Hello there from twinBASIC!" & vbCrLf & "Hello there from twinBASIC!" & vbCrLf & "Hello there from twinBASIC!"
+        Dim input_size As LongPtr = UBound(input_data) + 1
+        Debug.Print "INPUT LEN: " & input_size
+        
+        ' Compress the data with the DEFLATE algorithm...
+        Dim compressed_data() As Byte
+        Dim compressed_size As LongPtr = DeflateData(input_data, input_size, compressed_data)
+        ReportData("COMPRESSED", compressed_data, compressed_size)
+        
+        Dim decompressed_data() As Byte
+        Dim decompressed_size As LongPtr = InflateData(compressed_data, compressed_size, decompressed_data, input_size)
+        ReportData("DECOMPRESSED", decompressed_data, decompressed_size)
+                
+        Debug.Print "DECOMPRESSED TEXT: " & decompressed_data
+        MsgBox decompressed_data
+    End Sub
+    
+End Module

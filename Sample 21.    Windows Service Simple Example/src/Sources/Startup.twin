@@ -1,0 +1,42 @@
+Module Startup
+    
+    Public Sub Main()
+        
+        ' First, configure any services that we support
+        ' For this example, the same EXE is used for installing the service and running the service
+        '   (determined from the command line arguments)
+        
+        With Services.ConfigureNew
+            .Name = "TBSERVICE000"
+            .Description = "TWINBASIC Test Service 0"
+            .Type = tbServiceTypeOwnProcess
+            .InstallStartMode = tbServiceStartOnDemand
+            .InstallCmdLine = """" & App.ModulePath & """ -startService"
+            .InstanceCreator = New ServiceCreator(Of TBSERVICE000)
+        End With
+                
+        If InStr(Command, "-startService") > 0 Then
+            ' We were launched with the -startService command line argument (i.e. we were launched as a service)
+            ' The service dispatcher will launch the TBSERVICE000 service as necessary (OS controlled)
+            Services.RunServiceDispatcher()
+        Else
+            ' We were launched normally (not as a service)
+            If App.IsInIDE Then
+                MsgBox "This is a service EXE.  To install, compile and run as admin."
+            Else
+                If MsgBox("This is a service EXE.  Self-install now?", vbYesNo) = vbYes Then
+                    InstallServices()
+                End If
+            End If
+        End If
+    End Sub
+    
+    Public Sub InstallServices()
+        Services.InstallAll()          ' this will install the configured service       
+    End Sub
+    
+    Public Sub UninstallServices()
+        Services.UninstallAll()        ' this will uninstall the configured service    
+    End Sub
+    
+End Module

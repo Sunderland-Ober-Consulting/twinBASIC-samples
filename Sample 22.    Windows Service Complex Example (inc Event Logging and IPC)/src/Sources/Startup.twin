@@ -1,0 +1,42 @@
+Module Startup
+    
+    Public Sub Main()
+
+        ' First, configure any services that we support
+        
+        ' For this example, the same EXE is used for installing the service and running the service
+        '   (determined from the command line arguments)
+        ' You can configure as many services as you like here.  We configure two independent services, 
+        ' TBSERVICE001 and TBSERVICE002.  They will share the same process (tbServiceTypeShareProcess) 
+        ' but can be launched and stopped individually
+        
+        With Services.ConfigureNew
+             .Name = "TBSERVICE001"
+             .Description = "TWINBASIC Test Service 1"
+             .Type = tbServiceTypeShareProcess
+             .InstallStartMode = tbServiceStartOnDemand
+             .InstallCmdLine = """" & App.ModulePath & """ -startService"
+             .InstanceCreator = New ServiceCreator(Of TBSERVICE001)
+        End With
+                
+        With Services.ConfigureNew
+            .Name = "TBSERVICE002"
+            .Description = "TWINBASIC Test Service 2"
+            .Type = tbServiceTypeShareProcess
+            .InstallStartMode = tbServiceStartOnDemand
+            .InstallCmdLine = """" & App.ModulePath & """ -startService"
+            '.DependentServices = Array("TBSERVICE001")         use this to have the system auto-start another service when launching ours
+            .InstanceCreator = New ServiceCreator(Of TBSERVICE002)      ' dont need to supply this if only installing/uninstalling the service
+        End With
+        
+        If InStr(Command, "-startService") > 0 Then
+            ' We were launched with the -startService command line argument (i.e. we were launched as a service)
+            ' The service dispatcher will launch the TBSERVICE001/TBSERVICE002 services as necessary (OS controlled)
+            Services.RunServiceDispatcher()         ' This is a blocking call, until the OS wants the EXE to terminate
+        Else
+            ' We were launched normally (not as a service)
+            MainForm.Show
+        End If
+    End Sub
+    
+End Module

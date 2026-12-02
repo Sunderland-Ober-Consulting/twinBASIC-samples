@@ -1,0 +1,203 @@
+[Description("")]
+[FormDesignerId("AAAD2298-05DB-42E0-B7CB-1C498D26CA47")]
+[PredeclaredId]
+Class MainForm
+
+    Private Sub Form_Load()
+        Me.Left = 0
+        Me.Top = 0
+    End Sub
+    
+    Private NamePipeClients As New NamedPipeClientManager
+    Public WithEvents SelectedNamedPipe As NamedPipeClientConnection
+    
+    Private IgnoreClick As Boolean
+    Private NamedPipeSelected As String
+    
+    Private Sub timerRefreshNamedPipes_Timer()
+        Dim namedPipeSelectedIndex As Long = -1
+        
+        lstNamedPipes.Clear()
+        Dim namePipeName As String
+        Dim Index As Long
+        For Each namePipeName In NamePipeClients.FindNamedPipes("WaynesPipe_*")
+            If namePipeName = NamedPipeSelected Then namedPipeSelectedIndex = Index
+            lstNamedPipes.AddItem(namePipeName)
+            Index += 1
+        Next
+        
+        If namedPipeSelectedIndex <> -1 Then
+            IgnoreClick = True
+            lstNamedPipes.ListIndex = namedPipeSelectedIndex
+            IgnoreClick = False
+        Else
+            DisablePipesButtons()
+            NamedPipeSelected = ""
+        End If
+    End Sub
+    
+    Private Sub DisablePipesButtons()
+        lstSelectedNamedPipeLog.BackColor = RGB(200, 200, 200)
+        lstSelectedNamedPipeLog.Clear()
+        btnStopSelectedConnection.Enabled = False
+        btnAsk_WHAT_TIME_IS_IT.Enabled = False
+        btnAsk_CALCULATE_MD5.Enabled = False
+        btnASK_WHAT_IS_YOUR_NAME.Enabled = False
+        btnAsk_QUIT.Enabled = False
+        NamedPipeSelected = ""
+    End Sub
+    
+    Private Sub lstNamedPipes_Click()
+        If IgnoreClick = True Then Exit Sub
+        Dim namedPipe As String = lstNamedPipes.List(lstNamedPipes.ListIndex)
+        If namedPipe = NamedPipeSelected Then Exit Sub
+        
+        btnStopSelectedConnection_Click()
+        
+        If Len(namedPipe) > 0 Then
+            Set SelectedNamedPipe = NamePipeClients.Connect(namedPipe)
+            NamedPipeSelected = namedPipe
+            lstSelectedNamedPipeLog.BackColor = vbWhite
+            lstSelectedNamedPipeLog.Clear()
+            btnStopSelectedConnection.Enabled = True
+            btnAsk_WHAT_TIME_IS_IT.Enabled = True
+            btnAsk_CALCULATE_MD5.Enabled = True
+            btnASK_WHAT_IS_YOUR_NAME.Enabled = True
+            btnAsk_QUIT.Enabled = True
+            lstSelectedNamedPipeLog.AddItem(namedPipe & ": CONNECTING...")
+        End If
+    End Sub
+    
+    Private Sub SelectedNamedPipe_Connected()
+        lstSelectedNamedPipeLog.AddItem(SelectedNamedPipe.PipeName & " CONNECTED")
+    End Sub
+    
+    Private Sub SelectedNamedPipe_Disconnected()
+        lstSelectedNamedPipeLog.AddItem(SelectedNamedPipe.PipeName & " DISCONNECTED")
+        Set SelectedNamedPipe = Nothing
+        DisablePipesButtons()
+    End Sub
+    
+    Private Sub SelectedNamedPipe_MessageReceived(Cookie As Variant, Data() As Byte)
+        Dim propertyBag As New PropertyBag
+        propertyBag.Contents = Data
+        
+        Dim responseCommandID As String = propertyBag.ReadProperty("ResponseCommandID")
+        Dim responseData As String = propertyBag.ReadProperty("ResponseData")
+                
+        lstSelectedNamedPipeLog.AddItem(SelectedNamedPipe.PipeName & " MESSAGE-RECEIVED: " & responseData & " (response to " & responseCommandID & ")")
+    End Sub
+    
+    Private Sub SelectedNamedPipe_MessageSent(Cookie As Variant)
+        lstSelectedNamedPipeLog.AddItem(SelectedNamedPipe.PipeName & " MESSAGE-SENT")
+    End Sub
+    
+    Private Sub btnStopSelectedConnection_Click()
+        If SelectedNamedPipe IsNot Nothing Then
+            SelectedNamedPipe.AsyncClose()
+        End If
+    End Sub
+    
+    Private Sub btnStartInProcessNamedPipeServer_Click()
+        With New InProcessNamedPipeServerForm
+            .Show
+        End With
+    End Sub
+            
+    Private Sub btnAsk_WHAT_TIME_IS_IT_Click()
+        If SelectedNamedPipe IsNot Nothing Then
+            Dim propertyBag As New PropertyBag
+            propertyBag.WriteProperty("CommandID", "WHAT_TIME_IS_IT")
+            SelectedNamedPipe.AsyncWrite propertyBag.Contents
+        End If
+    End Sub
+    
+    Private Sub btnAsk_CALCULATE_MD5_Click()
+        If SelectedNamedPipe IsNot Nothing Then
+            Dim propertyBag As New PropertyBag
+            propertyBag.WriteProperty("CommandID", "CALCULATE_MD5")
+            propertyBag.WriteProperty("Data", "Hello")
+            SelectedNamedPipe.AsyncWrite propertyBag.Contents
+        End If
+    End Sub
+        
+    Private Sub btnASK_WHAT_IS_YOUR_NAME_Click()
+        If SelectedNamedPipe IsNot Nothing Then
+            Dim propertyBag As New PropertyBag
+            propertyBag.WriteProperty("CommandID", "WHAT_IS_YOUR_NAME")
+            SelectedNamedPipe.AsyncWrite propertyBag.Contents
+        End If
+    End Sub
+    
+    Private Sub btnAsk_QUIT_Click()
+        If SelectedNamedPipe IsNot Nothing Then
+            Dim propertyBag As New PropertyBag
+            propertyBag.WriteProperty("CommandID", "QUIT")
+            SelectedNamedPipe.AsyncWrite propertyBag.Contents
+        End If
+    End Sub
+    
+    Private Function GetServiceStatusText(ByVal ServiceName As String, ByRef ButtonStart As CommandButton, ByRef ButtonStop As CommandButton) As String
+        On Error GoTo ErrorService
+        With Services.QueryStateOfService(ServiceName)
+            ButtonStart.Enabled = .CurrentState = vbServiceStatusStopped
+            ButtonStop.Enabled = .CurrentState <> vbServiceStatusStopped
+            
+            Return .CurrentStateText & If(.ProcessId <> 0, " (ProcessId " & .ProcessId & ")", "")
+        End With
+        Exit Function
+        
+    ErrorService:
+        ButtonStart.Enabled = False
+        ButtonStop.Enabled = False
+        Return "ERROR " & Err.Description
+    End Function
+    
+    Private Sub timerRefreshServiceStates_Timer()
+        lblLiveStatus001.Caption = GetServiceStatusText("TBSERVICE001", btnStartService001, btnStopService001)
+        lblLiveStatus002.Caption = GetServiceStatusText("TBSERVICE002", btnStartService002, btnStopService002)
+    End Sub
+    
+    Private Sub btnStartService001_Click()
+        Services.LaunchService("TBSERVICE001", "MySecretPassword")
+    End Sub
+    
+    Private Sub btnStartService002_Click()
+        Services.LaunchService("TBSERVICE002")
+    End Sub
+    
+    Private Sub btnStopService001_Click()
+        Services.ControlService("TBSERVICE001", vbServiceControlStop)
+    End Sub
+    
+    Private Sub btnStopService002_Click()
+        Services.ControlService("TBSERVICE002", vbServiceControlStop)
+    End Sub
+
+    Private Sub btnInstall001_Click()
+        If App.IsInIDE() Then
+           Err.Raise 5, , "Can't install from within the IDE.  Compile and run the executable (as admin)."
+        End If
+        
+        Services.GetConfiguredService("TBSERVICE001").Install
+        RegisterEventLog("Application\TBSERVICE001")
+    End Sub
+    
+    Private Sub btnInstall002_Click()
+        If App.IsInIDE() Then
+           Err.Raise 5, , "Can't install from within the IDE.  Compile and run the executable (as admin)."
+        End If
+        
+        Services.GetConfiguredService("TBSERVICE002").Install
+    End Sub
+    
+    Private Sub btnUninstall001_Click()
+        Services.GetConfiguredService("TBSERVICE001").Uninstall
+        RegisterEventLog("Application\TBSERVICE002")
+    End Sub
+    
+    Private Sub btnUninstall002_Click()
+        Services.GetConfiguredService("TBSERVICE002").Uninstall
+    End Sub
+    
+End Class

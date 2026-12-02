@@ -1,0 +1,79 @@
+[Description("")]
+[FormDesignerId("8AB28862-7529-4768-8759-24D7F4027C93")]
+[PredeclaredId]
+Class InProcessNamedPipeServerForm
+    
+    Public WithEvents Server As NamedPipeServer
+    
+    Private Sub Form_Load()
+        ' Create a random pipe name
+        Randomize
+        Dim pipeName As String = "WaynesPipe_INPROC_WAYNE" & Int(Rnd() * 9999)
+        lblInProcessNamedPipeServerName.Caption = pipeName
+        
+        Set Server = New NamedPipeServer
+        Server.PipeName = pipeName
+        Server.Start()
+    End Sub
+    
+    Private Sub Server_ServerReady()
+        lstServerLog.AddItem("SERVER-READY")
+    End Sub
+    
+    Private Sub Server_ClientConnected(Connection As NamedPipeServerConnection)
+        lstServerLog.AddItem("CLIENT-CONNECTED")
+    End Sub
+    
+    Private Sub Server_ClientDisconnected(Connection As NamedPipeServerConnection)
+        lstServerLog.AddItem("CLIENT-DISCONNECTED")
+        Set Server = Nothing
+        Unload Me
+    End Sub
+    
+    Private Sub Server_ClientMessageReceived(Connection As NamedPipeServerConnection, ByRef Cookie As Variant, ByRef Data() As Byte)
+        lstServerLog.AddItem("CLIENT-MESSAGE-RECEIVED, " & (UBound(Data) + 1) & "bytes")
+ 
+        Dim propertyBag As New PropertyBag
+        propertyBag.Contents = Data
+        
+        Dim responseString As String
+        Dim requestCommandID As String = propertyBag.ReadProperty("CommandID")
+        
+        Select Case requestCommandID
+            Case "WHAT_IS_YOUR_NAME"
+                responseString = "InProcessNamedPipeServerForm"
+            Case "WHAT_TIME_IS_IT"
+                responseString = Time()
+            Case "CALCULATE_MD5"
+                responseString = CryptoMd5Text(propertyBag.ReadProperty("Data"))
+            Case "QUIT"
+                Connection.AsyncClose()
+                Exit Sub
+            Case Else
+                responseString = "Unknown CommandID"
+        End Select
+    
+        lstServerLog.AddItem("CLIENT-MESSAGE-RECEIVED: " & requestCommandID & " responding with " & responseString)
+        
+        Dim propertyBagResponse As New PropertyBag
+        propertyBagResponse.WriteProperty("ResponseCommandID", requestCommandID)
+        propertyBagResponse.WriteProperty("ResponseData", responseString)
+        Connection.AsyncWrite(propertyBagResponse.Contents)
+    End Sub
+    
+    Private Sub Server_ClientMessageSent(Connection As NamedPipeServerConnection, ByRef Cookie As Variant)
+        lstServerLog.AddItem("CLIENT-MESSAGE-SENT")
+    End Sub
+    
+    Private Sub btnBroadcastMsg_Click()
+        Server.AsyncBroadcast("BROADCAST")
+    End Sub
+    
+    Private Sub Form_Unload(Cancel As Integer)
+        If Server IsNot Nothing Then
+            Server.Stop
+            Set Server = Nothing
+        End If
+    End Sub
+    
+End Class

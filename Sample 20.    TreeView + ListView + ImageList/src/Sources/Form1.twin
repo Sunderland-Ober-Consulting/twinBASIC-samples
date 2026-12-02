@@ -1,0 +1,102 @@
+[Description("")]
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+[PredeclaredId]
+Class Form1
+
+    Private Sub Form_Load()
+        ProductsList.ColumnHeaders.Add(, , "Col1", 3000, , 1)
+        ProductsList.ColumnHeaders.Add(, , "Col2", 2000, , 2)
+        ProductsList.ColumnHeaders.Add(, , "Col3", 1500, , 3)
+    End Sub
+    
+    Private Sub PopulateTree_Click()
+        With CategoriesTree.Nodes
+            Dim catalogNode As Node = .Add(, , , "PRODUCT CATALOG", 1)
+                Dim electonicsNode As Node = .Add(catalogNode, tvwChild, , "Electronics", 2)
+                .Add(electonicsNode, tvwChild, , "Laptops", 3)
+                .Add(electonicsNode, tvwChild, , "Smartphones", 4)
+                
+                Dim booksNode As Node = .Add(catalogNode, tvwChild, , "Books", 5)
+                .Add(booksNode, tvwChild, , "Fiction", 6)
+                .Add(booksNode, tvwChild, , "Non-fiction", 7)
+                
+                Dim clothingNode As Node = .Add(catalogNode, tvwChild, , "Clothing", 8)
+                .Add(clothingNode, tvwChild, , "Men", 9)
+                .Add(clothingNode, tvwChild, , "Women", 10)
+                
+                catalogNode.Expanded = True
+        End With
+    End Sub
+    
+    Private Sub ClearTree_Click()
+        CategoriesTree.Nodes.Clear()
+    End Sub
+    
+    Private Sub ChangeSelectedIconTree_Click()
+        If CategoriesTree.SelectedItem IsNot Nothing Then
+            CategoriesTree.SelectedItem.Image = CLng(Rnd * (ImageListSmall.ListImages.Count - 1) + 1)
+        End If
+    End Sub
+    
+    Private Sub RemoveSelectedIconTree_Click()
+        If CategoriesTree.SelectedItem IsNot Nothing Then
+            CategoriesTree.SelectedItem.Image = 0
+        End If
+    End Sub
+    
+    Private Sub ToggleCheckboxesTree_Click()
+        CategoriesTree.CheckBoxes = Not CategoriesTree.CheckBoxes
+    End Sub
+    
+    
+    Private Sub PopulateList_Click()
+        With ProductsList.ListItems
+            .Add , , "Item A", 1, 1     ' for this demo, we just set the small icons to the same as the main icons
+            .Add , , "Item B", 2, 2
+            .Add , , "Item C", 3, 3
+            .Add , , "Item D", 4, 4
+            .Add , , "Item E", 5, 5
+            .Add , , "Item F", 6, 6
+            .Add , , "Item G", 7, 7
+            .Add , , "Item H", 8, 8
+            .Add , , "Item I", 9, 9
+            .Add , , "Item J", 10, 10
+        End With
+    End Sub
+        
+    Private Sub ClearList_Click()
+        ProductsList.ListItems.Clear()
+    End Sub
+    
+    Private Sub ChangeSelectedIconList_Click()
+        If ProductsList.SelectedItem IsNot Nothing Then
+            ProductsList.SelectedItem.Icon = CLng(Rnd * (ImageList.ListImages.Count - 1) + 1)
+            ProductsList.SelectedItem.SmallIcon = ProductsList.SelectedItem.Icon
+        End If
+    End Sub
+    
+    Private Sub RemoveSelectedIconList_Click()
+        If ProductsList.SelectedItem IsNot Nothing Then
+            ProductsList.SelectedItem.Icon = 0
+            ProductsList.SelectedItem.SmallIcon = 0
+        End If
+    End Sub
+    
+    Private Sub ChangeBackColorList_Click()
+        ProductsList.BackColor = RGB(Int(Rnd * 255), Int(Rnd * 255), Int(Rnd * 255))
+    End Sub
+    
+    Private Sub SwitchViewList_Click()
+        Select Case ProductsList.View
+            Case lvwIcon
+                ProductsList.View = lvwList
+            Case lvwList
+                ProductsList.View = lvwSmallIcon
+            Case lvwSmallIcon
+                ProductsList.View = lvwReport
+            Case lvwReport
+                ProductsList.View = lvwIcon
+        End Select
+    End Sub
+        
+End Class

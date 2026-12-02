@@ -1,0 +1,95 @@
+
+' SQLITE3 static library example
+' With this example, the generated executable does not require any external DLL files as the SQLITE3 code
+'  is linked statically into the executable.
+
+
+' This project contains the compiled OBJ files from the SQLITE3 project, compiled with MSVC
+' Please review the SQLITE3 licence:  https://www.sqlite.org/copyright.html
+' ------------------------------------------------------------------------------------------------------------------------
+' HOW TO COMPILE SQLITE3 STATIC LIBRARY YOURSELF:
+'   USE THE AMALGATION VERSION OF SQLITE ( contained in this project)
+'
+'   Open the MSVC Developer Prompt (MSVC > Tools menu > Command Line > Developer Command Prompt)
+'
+'       To compile 32-bit OBJ files:
+'       enter:    
+'           vcvars32.bat
+'           cl /c /Gw /Gy /GS- /DSQLITE_OMIT_SEH sqlite3.c /Fo"sqlite3_32.obj"
+'
+'       To compile 64-bit OBJ files:
+'       enter:    
+'           vcvars64.bat
+'           cl /c /Gw /Gy /GS- /DSQLITE_OMIT_SEH sqlite3.c /Fo"sqlite3_64.obj"
+'
+'   Afer compilation, import the sqlite3_32.obj and sqlite3_64.obj files into the Miscellaneous folder in this project
+' ------------------------------------------------------------------------------------------------------------------------
+ 
+
+#If Win64 Then
+    Import Library "/Miscellaneous/sqlite3_64.obj" As SQLITE3 Link "stdlib", "kernel32"
+#Else
+    Import Library "/Miscellaneous/sqlite3_32.obj" As SQLITE3 Link "stdlib", "kernel32"
+#End If
+
+Module MainModule
+    
+    ' FIXME filename is UTF8, not ANSI
+    Declare PtrSafe Function sqlite3_open CDecl Lib SQLITE3 (ByVal filename As String, ByRef ppDb As LongPtr) As Long
+    Declare PtrSafe Function sqlite3_exec CDecl Lib SQLITE3 (ByVal pDb As LongPtr, ByVal sql As String, ByVal exec_callback As LongPtr, ByVal udp As LongPtr, ByRef errmsg As LongPtr) As Long
+    Declare PtrSafe Function sqlite3_prepare_v2 CDecl Lib SQLITE3 (ByVal pDb As LongPtr, ByVal zSql As String, ByVal nByte As Long, ByRef ppStmt As LongPtr, ByVal pzTail As LongPtr) As Long
+    Declare PtrSafe Function sqlite3_step CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr) As Long
+    Declare PtrSafe Function sqlite3_column_int CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr, ByVal col As Long) As Long
+    Declare PtrSafe Function sqlite3_column_text CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr, ByVal col As Long) As LongPtr
+                           
+    Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal codePage As Long, ByVal dwFlags As Long, ByVal lpMultiByteStr As LongPtr, ByVal cchMultiByte As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long '                                                                                                                                                                                                                                                       
+
+	Public Sub Main()
+        
+        ' This is an example for using the SQLITE3 static library from twinBASIC
+        ' We create an in-memory database, create a table, insert some data and then read that data back.
+        
+        Dim db As LongPtr
+        Dim retval As Long
+
+        retval = sqlite3_open(":memory:", db)
+        Debug.Assert retval = 0
+        
+        Dim err_msg As LongPtr
+        retval = sqlite3_exec(db, "CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);", 0, 0, err_msg)
+        Debug.Assert retval = 0
+        If err_msg <> 0 Then MsgBox(Utf8PtrToBSTR(err_msg))
+        
+        retval = sqlite3_exec(db, "INSERT INTO test (value) VALUES ('Hello, World1!');", 0, 0, err_msg)
+        Debug.Assert retval = 0
+                
+        retval = sqlite3_exec(db, "INSERT INTO test (value) VALUES ('Hello, World2!');", 0, 0, err_msg)
+        Debug.Assert retval = 0
+        
+        retval = sqlite3_exec(db, "INSERT INTO test (value) VALUES ('Hello, World3!');", 0, 0, err_msg)
+        Debug.Assert retval = 0
+        
+        Dim statement As LongPtr
+        retval = sqlite3_prepare_v2(db, "SELECT id, value FROM test;", -1, statement, 0)
+        Debug.Assert retval = 0
+        
+        Const SQLITE_ROW = 100
+        While sqlite3_step(statement) = SQLITE_ROW
+            Dim id As Long = sqlite3_column_int(statement, 0)
+            Dim ValuePtr As LongPtr = sqlite3_column_text(statement, 1)
+            Dim Value As String = Utf8PtrToBSTR(ValuePtr)
+            MsgBox("Read record: " & id & ", " & Value)
+        Wend
+        
+	End Sub
+    
+    Public Function Utf8PtrToBSTR(ByVal Ptr As LongPtr) As String
+        Const cpUTF8 As Long = 65001
+        Dim numChars As Long = MultiByteToWideChar(cpUTF8, 0, Ptr, -1, 0, 0)
+        Dim out As String = Space$(numChars)
+
+        MultiByteToWideChar(cpUTF8, 0, Ptr, -1, StrPtr(out), numChars)
+        Return out
+    End Function
+    
+End Module

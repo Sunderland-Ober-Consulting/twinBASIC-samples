@@ -1,0 +1,18 @@
+Module MESSAGETABLE
+
+    ' These enumerations will match the name-value(id) pairs in Resources\MESSAGETABLE\Strings.json
+    ' NOTE: These are auto-populated by the compiler (based off Strings.json)
+    
+    [PopulateFrom("json", "/Resources/MESSAGETABLE/Strings.json", "events", "name", "id")]
+    Enum EVENTS
+    End Enum
+    
+    [PopulateFrom("json", "/Resources/MESSAGETABLE/Strings.json", "categories", "name", "id")]
+    Enum CATEGORIES
+    End Enum
+    
+    Public Sub RegisterEventLog(ByVal LogPath As String)
+        RegisterEventLogInternal(LogPath, GetDeclaredMaxEnumValue(Of CATEGORIES))
+    End Sub
+    
+End Module

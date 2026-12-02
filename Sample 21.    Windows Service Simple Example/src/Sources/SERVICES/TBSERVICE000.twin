@@ -1,0 +1,46 @@
+[COMCreatable(False)]
+Class TBSERVICE000
+    Implements ITbService
+    
+    Public StopMe As Boolean
+    
+    Sub EntryPoint(ByVal ServiceManager As ServiceManager) _
+            Implements ITbService.EntryPoint
+                                
+        ' Inform the OS that the service is now running
+        ServiceManager.ReportStatus(vbServiceStatusRunning)
+        
+        ' Do something
+        ' For this example, we wait for 15 seconds, checking for the 'stop' notification 
+        '  that will come through via the main thread.
+        Dim count As Long
+        For count = 1 To 15
+            If StopMe = True Then Exit For  ' periodically check the StopMe flag
+            Sleep(1000)     ' wait 1 sec
+        Next
+        
+        ' Inform the OS that the service is now stopped
+        ServiceManager.ReportStatus(vbServiceStatusStopped)
+    End Sub
+    
+    Sub StartupFailed(ByVal ServiceManager As ServiceManager) _
+                   Implements ITbService.StartupFailed
+        
+        ' log the error
+    End Sub
+    
+    Sub ChangeState(ByVal ServiceManager As ServiceManager, ByVal dwControl As ServiceControlCodeConstants, ByVal dwEventType As Long, ByVal lpEventData As LongPtr) _
+                   Implements ITbService.ChangeState
+        
+        ' WARNING: this request comes through on the main thread, not the service thread
+        ' Do whatever is needed to come out of the service thread
+        ' In a real world implementation, you'll probable use a Windows event (e.g. CreateEvent + WaitForSingleObject in the service thread)
+        Select Case dwControl
+            Case vbServiceControlStop, vbServiceControlShutdown
+                StopMe = True
+                
+            Case vbServiceControlInterrogate
+        End Select
+    End Sub
+    
+End Class

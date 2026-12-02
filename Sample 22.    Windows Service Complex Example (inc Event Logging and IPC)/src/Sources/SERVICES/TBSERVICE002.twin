@@ -1,0 +1,127 @@
+[COMCreatable(False)]
+Class TBSERVICE002
+    Implements ITbService
+    Implements EventLog(Of MESSAGETABLE.EVENTS, MESSAGETABLE.CATEGORIES) Via EventLog = New EventLog(Of MESSAGETABLE.EVENTS, MESSAGETABLE.CATEGORIES)(CurrentComponentName)
+    
+    Public WithEvents NamedPipeServer As NamedPipeServer
+    Public IsPaused As Boolean
+    Public IsStopping As Boolean
+    
+    Sub EntryPoint(ByVal ServiceManager As ServiceManager) _
+            Implements ITbService.EntryPoint
+        
+        ServiceManager.SupportsPausing = True   ' in order to receive Pause/Continue events
+        
+        Set NamedPipeServer = New NamedPipeServer
+        NamedPipeServer.PipeName = "WaynesPipe_" & CurrentComponentName
+        
+        While IsStopping = False
+            ' Inform the OS that the service is now running
+            ServiceManager.ReportStatus(vbServiceStatusRunning)
+            LogSuccess(service_started, status_changed, CurrentComponentName)
+            
+            ' Our named pipes implementation requires a message loop in order to fire events
+            ' It will return only once ManualMessageLoopLeave is called (in our ChangeState:vbServiceControlStop handler)            
+            NamedPipeServer.Start()
+            NamedPipeServer.ManualMessageLoopEnter()
+            NamedPipeServer.Stop()
+            
+            ' This example supports pause/continue from the Services control panel applet (or via Service.ControlService method)
+            If IsPaused = True Then
+                ServiceManager.ReportStatus(vbServiceStatusPaused)
+                LogSuccess(service_paused_waiting, status_changed, CurrentComponentName)
+                Do While IsPaused      ' Paused will flip to False once continued
+                    ' You wouldn't do it like this in a real application.  
+                    ' You'd likely use OS provided events (CreateEvent/WaitForSingleObject etc)
+                    Sleep(500)
+                Loop
+            End If
+        End While
+        
+        ' Inform the OS that the service is now stopped
+        ServiceManager.ReportStatus(vbServiceStatusStopped)
+        LogSuccess(service_ended, status_changed, CurrentComponentName)
+    End Sub
+    
+    Sub StartupFailed(ByVal ServiceManager As ServiceManager) _
+                   Implements ITbService.StartupFailed
+    
+        LogFailure(service_startup_failed, status_changed, CurrentComponentName)
+    End Sub
+    
+    Sub ChangeState(ByVal ServiceManager As ServiceManager, ByVal dwControl As ServiceControlCodeConstants, ByVal dwEventType As Long, ByVal lpEventData As LongPtr) _
+                   Implements ITbService.ChangeState
+        
+        ' WARNING: this request comes through on the main thread, not the service thread        
+        Select Case dwControl
+            
+            Case vbServiceControlStop, vbServiceControlShutdown
+                ServiceManager.ReportStatus(vbServiceStatusStopPending)
+                IsStopping = True
+                IsPaused = False
+                NamedPipeServer.ManualMessageLoopLeave()
+                
+            Case vbServiceControlPause
+                If IsPaused = False Then
+                    ServiceManager.ReportStatus(vbServiceStatusPausePending)
+                    IsPaused = True
+                    NamedPipeServer.ManualMessageLoopLeave()        ' break out of the message loop to process the Paused state
+                End If
+                
+            Case vbServiceControlContinue
+                If IsPaused = True Then
+                    ServiceManager.ReportStatus(vbServiceStatusContinuePending)
+                    IsPaused = False
+                End If
+            
+        End Select
+
+    End Sub
+    
+    Private Sub NamedPipeServer_ServerReady()
+        LogSuccess(service_started, status_changed, "NamedPipeServer_ServerReady")
+    End Sub
+    
+    Private Sub NamedPipeServer_ClientConnected(Connection As NamedPipeServerConnection)
+        LogSuccess(service_started, status_changed, "NamedPipeServer_ClientConnected")
+    End Sub
+    
+    Private Sub NamedPipeServer_ClientDisconnected(Connection As NamedPipeServerConnection)
+        LogSuccess(service_started, status_changed, "NamedPipeServer_ClientDisconnected")
+    End Sub
+    
+    Private Sub NamedPipeServer_ClientMessageReceived(Connection As NamedPipeServerConnection, Cookie As Variant, Data() As Byte)
+        LogSuccess(service_started, status_changed, "NamedPipeServer_ClientMessageReceived")
+        
+        Dim propertyBag As New PropertyBag
+        propertyBag.Contents = Data
+        
+        Dim responseString As String
+        Dim requestCommandID As String = propertyBag.ReadProperty("CommandID")
+        
+        Select Case requestCommandID
+            Case "WHAT_IS_YOUR_NAME"
+                responseString = "TBSERVICE002"
+            Case "WHAT_TIME_IS_IT"
+                responseString = Time()
+            Case "CALCULATE_MD5"
+                responseString = CryptoMd5Text(propertyBag.ReadProperty("Data"))
+            Case "QUIT"
+                IsStopping = True
+                IsPaused = False
+                NamedPipeServer.ManualMessageLoopLeave()
+                Exit Sub
+            Case Else
+                responseString = "Unknown CommandID"
+        End Select
+    
+        Dim propertyBagResponse As New PropertyBag
+        propertyBagResponse.WriteProperty("ResponseCommandID", requestCommandID)
+        propertyBagResponse.WriteProperty("ResponseData", responseString)
+        Connection.AsyncWrite(propertyBagResponse.Contents)
+    End Sub
+    
+    Private Sub NamedPipeServer_ClientMessageSent(Connection As NamedPipeServerConnection, Cookie As Variant)
+        LogSuccess(service_started, status_changed, "NamedPipeServer_ClientMessageSent")
+    End Sub
+End Class
