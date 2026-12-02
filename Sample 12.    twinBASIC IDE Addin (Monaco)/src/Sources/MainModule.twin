@@ -1,0 +1,80 @@
+Module MainModule
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        ' This is the entry point for all tb AddIns.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
+        Return New WaynesMonacoEditorAddIn(Host)
+    End Function
+End Module
+
+Private Class WaynesMonacoEditorAddIn
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+        
+    Private WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents Button1 As Button            ' Button offers a OnClick event
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+    Private monacoDivElement As HtmlElement
+                         
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "WaynesMonacoEditor AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+                
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI    
+            Set Button1 = .AddButton("ShowToolWindow", "Custom Monaco Editor")
+        End With
+    End Sub
+    
+    Private Sub Button1_OnClick()
+        Set myToolWindow = Host.ToolWindows.Add("WaynesCustomMonacoEditor", "WaynesCustomMonacoEditorWindowData")
+        With myToolWindow
+            .Title = "Monaco Editor in a ToolWindow"
+            With .RootDomElement
+                 
+                With .Properties
+                    .suggestedWidth = "400px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "200px"
+                End With
+
+                Set monacoDivElement = .ChildDomElements.Add("myMonacoEditor", "monaco")
+                With monacoDivElement
+                    With .Properties
+                        .style.overflow = "hidden"
+                        .style.backgroundColor = "white"
+                        .style.height = "100%"
+                        .style.width = "100%"
+                        
+                        .editor.setOption("language", "html")
+                        .editor.setOption("fontSize", "16px")
+                        .editor.setValue("<div> Change Me and watch the DEBUG CONSOLE </div>")
+                        
+                        ' note: add monaco event handlers to the editor, not the DOM element
+                        .editor.AddEventListener("onDidChangeModelContent", AddressOf ChangedMonacoContent)
+                    End With
+                                        
+                End With
+                
+            End With
+            
+            ' Toolwindows are initially created invisible
+            .Visible = True
+        End With
+    End Sub
+    
+    Private Sub ChangedMonacoContent(ByVal eventInfo As HtmlEventProperties)
+        Host.DebugConsole.PrintText("ChangedMonacoContent: " & monacoDivElement.Properties.editor.getValue())
+    End Sub
+            
+End Class

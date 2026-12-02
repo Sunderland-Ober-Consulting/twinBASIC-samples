@@ -1,0 +1,7 @@
+Module MainModule
+	Public Sub Main()
+		With New FilePropertiesForm
+			.Show(vbModal)
+		End With
+	End Sub
+End Module

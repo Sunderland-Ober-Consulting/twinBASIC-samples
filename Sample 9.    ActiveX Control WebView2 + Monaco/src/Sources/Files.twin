@@ -1,0 +1,43 @@
+Module Files
+
+	Private Sub CreateFile(ByVal Path As String, ByRef Data() As Byte)
+		On Error Resume Next		' FIXME shit.
+			Kill Path
+			Dim fileNum As Integer = FreeFile
+			Open Path For Binary As fileNum
+			Put fileNum, 1, Data
+			Close fileNum
+	End Sub
+
+    Private Sub CreateLocalFileFromResource(ByVal OutputLocalFolderPath As String, ByVal InputResourceSubFolderName As String, ByVal ResourceName As String)
+ 
+        On Error Resume Next
+
+        Dim pathPart As String
+        Dim splitPath As Variant = Split(ResourceName, "~")
+
+        MkDir OutputLocalFolderPath
+
+        Dim pathPartIndex As Long
+        For pathPartIndex = 0 To UBound(splitPath) - 1
+        	OutputLocalFolderPath &= "\" & splitPath(pathPartIndex)
+            MkDir OutputLocalFolderPath
+        Next
+
+    	Dim Data() As Byte
+        Data = LoadResData(ResourceName, InputResourceSubFolderName)
+        CreateFile(OutputLocalFolderPath & "\" & splitPath(pathPartIndex), Data)
+
+    End Sub
+
+    [Description("This function copies files from a subfolder in your project Resources folder, into a local folder on the computer.  '~' character can be used inside filenames to represent subfolders, allowing for a folder hierarchy")]
+    Public Sub CopyResourcesFolderContentsToLocalPath(ByVal InputResourceSubFolderName As String, ByVal OutputLocalFolderPath As String)
+
+    	Dim resourceId As Variant
+        For Each resourceId In LoadResIdList(InputResourceSubFolderName)
+            CreateLocalFileFromResource(OutputLocalFolderPath, InputResourceSubFolderName, resourceId)
+        Next
+
+    End Sub
+
+End Module

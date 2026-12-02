@@ -1,0 +1,109 @@
+Module MainModule
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        ' This is the entry point for all tb AddIns.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
+        Return New WaynesVirtualListViewAddInTest(Host)
+    End Function
+End Module
+
+Private Class WaynesVirtualListViewAddInTest
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+        
+    Private WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents Button1 As Button            ' Button offers a OnClick event
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+    Private listviewDivElement As HtmlElement
+    Private listview As Object
+    Private SelectedIndex As Long = 0
+ 
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "WaynesVirtualListView AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI    
+            Set Button1 = .AddButton("ShowToolWindow", "Show VirtualListView")
+        End With
+    End Sub
+    
+    Private Sub Button1_OnClick()
+        Set myToolWindow = Host.ToolWindows.Add("WaynesVirtualListView", "WaynesVirtualListViewData")
+        With myToolWindow
+            .Title = "VirtualListview in a ToolWindow (5 million items)"
+
+            ' the CSS stylesheet we use is stored as a resource (RESOURCES\STYLESHEETS\styles.css)
+            Dim myCss As String = StrConv(LoadResDataInternal("styles.css", "STYLESHEETS"), VbStrConv.vbFromUTF8)
+            .ApplyCss(myCss)
+            
+            With .RootDomElement
+                 
+                With .Properties
+                    .suggestedWidth = "350px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "600px"
+                End With
+
+                Set listviewDivElement = .ChildDomElements.Add("myList", "virtuallistview")
+                With listviewDivElement
+                    With .Properties
+                        .style.height = "100%"
+                        .style.width = "100%"
+                                                
+                        Set listview = .listview
+                        With listview
+                            .setShowScrollbarV(True)       ' We want the vertical scrollbar always-on
+                            .setShowScrollbarH(False)      ' We want the horizontal scrollbar always-off
+                            
+                            ' this example doesn't use these listview features
+                            '.setAutoScroll(True);
+                            '.setAutoScrollAutoLock(True);
+                            '.setAutoScrollAutoUnlock(True);
+                            
+                            .setItemCount(5000000)
+                            
+                            ' These events are available automatically on the listview
+                            .AddEventListener("onAsyncGetItemHTML", AddressOf AsyncGetItemHTML)
+                            .AddEventListener("onClickItem", AddressOf ClickedItem)
+                        End With
+                    End With
+                End With
+                
+            End With
+            
+            ' Toolwindows are initially created invisible
+            .Visible = True
+        End With
+    End Sub
+
+    Private Sub AsyncGetItemHTML(ByVal eventInfo As HtmlEventProperties)
+        Dim index As Long = eventInfo.asyncArgument
+        If index = SelectedIndex Then
+            eventInfo.setAsyncResult("<div class='selectedItem'>This is item " & index & "</div>")
+        Else
+            eventInfo.setAsyncResult("<div class='unselectedItem'>This is item " & index & "</div>")
+        End If
+    End Sub
+           
+    Private Sub ClickedItem(ByVal eventInfo As HtmlEventProperties)
+        Host.DebugConsole.PrintText("ClickedItem: " & eventInfo.index)
+        
+        ' we inform the listview that an item has changed, using notifyChangedItem()
+        ' this causes the internal cache to be updated, and GetItemHTML will be called again for it (when necessary)
+        Dim previousSelectedIndex As Long = SelectedIndex
+        SelectedIndex = eventInfo.index
+        listview.notifyChangedItem(eventInfo.index)
+        listview.notifyChangedItem(previousSelectedIndex)
+    End Sub
+                    
+End Class

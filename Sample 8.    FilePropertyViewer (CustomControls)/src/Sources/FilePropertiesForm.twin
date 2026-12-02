@@ -1,0 +1,34 @@
+[Description("")]
+[FormDesignerId("725C4C9C-4EB6-4568-80E1-3A4B3D65F7D1")]
+Class FilePropertiesForm
+
+	Private CurrentFileProperties As FileProperties
+	   
+	Sub New()
+	End Sub
+	
+	Private Sub ChooseFileButton_Click() Handles ChooseFileButton.Click
+		Set CurrentFileProperties = FilePropertyExplorer.BrowseAndOpenFile
+		FilePathLabel.Caption = CurrentFileProperties.FilePath
+		Grid.RowCount = CurrentFileProperties.Count
+		Grid.Repaint
+	End Sub
+	
+	Private Sub Grid_GetCellText(ByVal X As Long, ByVal Y As Long, Value As String) Handles Grid.GetCellText
+		On Error GoTo ErrorHandler
+		Select Case X
+			Case 0
+				Value = CurrentFileProperties.Item(Y).Name
+			Case 1
+				Value = CurrentFileProperties.Item(Y).ValueDesc
+		End Select
+		Exit Sub
+	ErrorHandler:
+		Value = ""
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+
+End Class

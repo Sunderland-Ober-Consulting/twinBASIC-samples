@@ -1,0 +1,122 @@
+Module MainModule
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        ' This is the entry point for all tb AddIns.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
+        Return New WaynesCPUMonitorAddin(Host)
+    End Function
+End Module
+
+Private Class WaynesCPUMonitorAddin
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+    
+    Private WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents Button1 As Button            ' Button offers a OnClick event
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+    Private WithEvents Timer As AddinTimer
+    Private chartElement As HtmlElement
+                         
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "WaynesCPUMonitor AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+    
+        With Host.DebugConsole
+            .PrintText("[WaynesWorldAddin] Host.CompilerVersion: " & Host.CompilerVersion)
+            .PrintText("[WaynesWorldAddin] Host.IDEWindowHandle: " & Hex(Host.IDEWindowHandle))
+            .PrintText("[WaynesWorldAddin] Host.IDEProcessID: " & Host.IDEProcessID)
+            .PrintText("[WaynesWorldAddin] ProjectPath: " & Host.CurrentProject.Path)
+            .PrintText("[WaynesWorldAddin] ProjectName: " & Host.CurrentProject.Name)
+        End With
+            
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI    
+            Set Button1 = .AddButton("ShowToolWindow", "CPU Monitor (Addin)")
+            
+        End With
+    End Sub
+    
+    Private Sub Button1_OnClick()
+        Set myToolWindow = Host.ToolWindows.Add("WaynesCPUMonitorWindow", "CPUMonitorWindowData")
+        With myToolWindow
+            .Title = "Fake CPU Monitor (simulated data)"
+            With .RootDomElement
+                 
+                With .Properties
+                    .suggestedWidth = "400px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "200px"
+                End With
+
+                Set chartElement = .ChildDomElements.Add("myChart", "chartjs")
+                With chartElement
+                    With .Properties
+                        .style.overflow = "hidden"
+                        .style.backgroundColor = "white"
+                        .style.height = "100%"
+                        .style.width = "100%"
+                        
+                        .chart.config.type = "line"
+
+                        .chart.data.createDataset("CPU 0")
+                        .chart.data.datasets(0).tension = 0.3
+                        .chart.data.datasets(0).borderWidth = 2
+                        .chart.data.datasets(0).pointStyle = False
+                        .chart.data.datasets(0).backgroundColor = "blue"
+                        .chart.data.datasets(0).borderColor = "blue"
+                        
+                        .chart.data.createDataset("CPU 1")
+                        .chart.data.datasets(1).tension = 0.3
+                        .chart.data.datasets(1).borderWidth = 1
+                        .chart.data.datasets(1).pointStyle = False
+                        .chart.data.datasets(1).backgroundColor = "red"
+                        .chart.data.datasets(1).borderColor = "red"
+                        
+                        .chart.options.maintainAspectRatio = False
+                        .chart.options.scales.y.suggestedMin = 0
+                        .chart.options.scales.y.suggestedMax = 100
+                        
+                        Dim secondIdx As Long
+                        For secondIdx = 1 To 30
+                            .chart.data.labels.push("")
+                            .chart.data.datasets(0).data.push(Null)
+                            .chart.data.datasets(1).data.push(Null)
+                        Next
+                        
+                        .chart.update("none")       ' update, no animate
+                        
+                        ' create a timer to update the UI every half second
+                        Set Timer = New AddinTimer
+                        Timer.Interval = 500
+                        Timer.Enabled = True
+                        
+                    End With
+                End With
+                
+            End With
+            
+            ' Toolwindows are initially created invisible
+            .Visible = True
+        End With
+    End Sub
+    
+    Private Sub Timer_Timer()
+        chartElement.Properties.chart.data.pushAndWrap(0, Int(Rnd * 100), False)       ' False to prevent update
+        chartElement.Properties.chart.data.pushAndWrap(1, Int(Rnd * 25), True)       ' True to update    
+    End Sub
+    
+    Private Sub myToolWindow_OnClose()
+        Set Timer = Nothing
+    End Sub
+            
+End Class

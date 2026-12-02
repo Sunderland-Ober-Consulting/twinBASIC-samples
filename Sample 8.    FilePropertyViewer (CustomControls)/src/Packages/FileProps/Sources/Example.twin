@@ -1,0 +1,22 @@
+Public Module Example
+
+    [ Description ("`FilePath` is optional, if omitted will display a file dialog for choosing the file") ]
+    Public Sub DisplayInDebugConsole(Optional FilePath As String)
+
+        Dim fileProperties As FileProperties
+        If Len(FilePath) > 0 Then
+            Set fileProperties = FilePropertyExplorer.OpenFile(FilePath)
+        Else
+            Set fileProperties = FilePropertyExplorer.BrowseAndOpenFile()
+        End If
+        
+        Dim filePropertyIndex As Long
+        For filePropertyIndex = 0 To fileProperties.Count - 1
+            With fileProperties.Item(filePropertyIndex)
+                Debug.Print .Name, Tab(80), .ValueDesc
+            End With
+        Next
+ 
+    End Sub
+    
+End Module

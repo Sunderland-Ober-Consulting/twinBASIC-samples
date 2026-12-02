@@ -1,0 +1,59 @@
+{
+	"configuration.inherits": "Defaults",
+	"project.appTitle": "FilePropertyViewer Example",
+	"project.autoPrettify": true,
+	"project.buildPath": "${SourcePath}\\Build\\${ProjectName}_${Architecture}.${FileExtension}",
+	"project.buildType": "Standard EXE",
+	"project.description": "FilePropertyViewer Example",
+	"project.exportPathIsV2": true,
+	"project.id": "{EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA00}",
+	"project.name": "FilePropertyViewer",
+	"project.optionExplicit": true,
+	"project.references": [
+		{
+			"id": "{00020430-0000-0000-C000-000000000046}",
+			"lcid": 0,
+			"name": "OLE Automation",
+			"path32": "C:\\Windows\\SysWOW64\\stdole2.tlb",
+			"path64": "C:\\Windows\\System32\\stdole2.tlb",
+			"symbolId": "stdole",
+			"versionMajor": 2,
+			"versionMinor": 0
+		},
+		{
+			"id": "{697A5CBF-2012-48BD-9D2F-3EA64CDE149A}",
+			"isCompilerPackage": true,
+			"licence": "MIT",
+			"name": "[COMPILER PACKAGE] Custom Controls Package",
+			"path32": "/Packages/CustomControlsPackage",
+			"path64": "/Packages/CustomControlsPackage",
+			"publishedDate": "24-JAN-2022",
+			"publishedTime": "09:30:44",
+			"publisher": "TWINBASIC-COMPILER",
+			"symbolId": "CustomControlsPackage",
+			"versionBuild": 0,
+			"versionMajor": 0,
+			"versionMinor": 0,
+			"versionRevision": 5
+		},
+		{
+			"id": "{4EE417B6-689D-44E5-88DF-258DD6A51C94}",
+			"licence": "MIT",
+			"name": "[IMPORTED] FilePropertyExplorer",
+			"path32": "/Packages/FileProps",
+			"path64": "/Packages/FileProps",
+			"symbolId": "FileProps",
+			"versionBuild": "1",
+			"versionMajor": "1",
+			"versionMinor": "7",
+			"versionRevision": "0"
+		}
+	],
+	"project.settingsVersion": 1,
+	"project.startupObject": "Sub Main",
+	"project.warnings": {
+		"errors": [],
+		"ignored": []
+	},
+	"runtime.useUnicodeStandardLibrary": true
+}

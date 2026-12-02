@@ -1,0 +1,9 @@
+Module Serialization
+
+    Public Const AsciiFieldDelimiter As String = Chr(31)
+    Public Const AsciiRecordDelimiter As String = Chr(30)
+    Public Function SerializeProtectString(ByVal Value As String) As String
+        Return Replace(Replace(Value, AsciiFieldDelimiter, ""), AsciiRecordDelimiter, "")
+    End Function
+    
+End Module

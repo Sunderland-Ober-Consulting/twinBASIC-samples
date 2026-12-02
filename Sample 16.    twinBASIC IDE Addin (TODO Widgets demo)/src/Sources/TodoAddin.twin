@@ -1,0 +1,107 @@
+Private Class TodoAddin
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+    
+    Public WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents AddTodoItemButton As Button            ' Button offers a OnClick event
+    Private WithEvents ShowTodoItemsButton As Button
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+    Private TodoItems As TodoItems
+    Public Toolwindow As ToolWindow
+                
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+        Set TodoItems = New TodoItems(Me)
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "WaynesWorld TODO Widget AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI
+            Set AddTodoItemButton = .AddButton("AddTodoItem", "Add TODO")
+            Set ShowTodoItemsButton = .AddButton("ShowTodoItems", "Show TODOs")
+        End With
+        
+        ' Immediately after loading, check if there are any TODO items that need to be created in the 
+        ' active code editor (if there is one)
+        On Error Resume Next
+            Dim Editor As CodeEditor = Host.ActiveEditors(0)
+            If Editor IsNot Nothing Then
+                TodoItems.CreateMonacoWidgets(Editor)
+            End If
+    End Sub
+    
+    Private Sub Host_OnChangedActiveEditor(ByVal EditorIdx As Long, ByVal Editor As Editor)
+    	' When the active editor is changed, sync TODO items with the editor
+        If Editor Is Nothing Then Exit Sub
+        TodoItems.CreateMonacoWidgets(Editor)
+    End Sub
+
+    Private Sub AddTodoItemButton_OnClick()
+    	' Obtain the line number of the cursor position, and use that to create a new TODO item
+        Dim cEditor As CodeEditor = Host.ActiveEditors(0)
+        Dim SelStartLine As Long
+        Dim SelStartColumn As Long
+        Dim SelEndLine As Long
+        Dim SelEndColumn As Long
+        cEditor.GetSelectionInfo(SelStartLine, SelStartColumn, SelEndLine, SelEndColumn)
+        
+        With TodoItems.Add(cEditor.Path, SelStartLine - 1)
+            .CreateMonacoWidget(cEditor, True)
+        End With
+    End Sub
+    
+    Private Sub ShowTodoItemsButton_OnClick()
+        Dim listviewDivElement As HtmlElement
+        Dim listview As Object
+                
+        Set Toolwindow = Host.ToolWindows.Add("WaynesTodoList", "WaynesTodoListWindowData")
+        With Toolwindow
+            .Title = "CurrentProject TODOs"
+            
+            Dim myCss As String = StrConv(LoadResDataInternal("styles.css", "STYLESHEETS"), VbStrConv.vbFromUTF8)
+            .ApplyCss(myCss)
+            
+            With .RootDomElement
+                With .Properties
+                    .suggestedWidth = "550px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "600px"
+                End With
+                
+                Set listviewDivElement = .ChildDomElements.Add("resultsList", "listview")
+                With listviewDivElement
+                    With .Properties
+                        Set listview = .listview
+                        With listview
+                            .setShowScrollbarV(True)       ' We want the vertical scrollbar always-on
+                            .setShowScrollbarH(False)      ' We want the horizontal scrollbar always-off
+                            
+                            TodoItems.CreateHtmlList(listview)
+                            
+                            ' This is a custom event used in the inline HTML through the raiseEvent() js call
+                            .AddEventListener("onClickTodo", AddressOf ClickedTodo)
+                        End With
+                    End With
+                End With
+            End With
+            
+            ' Toolwindows start off invisible, so we have to manually show it
+            .Visible = True
+        End With
+    End Sub
+    
+    Private Sub ClickedTodo(ByVal eventInfo As HtmlEventProperties)
+    	Dim todoID As Long = eventInfo.customData0
+        With TodoItems.Item(CStr(todoID))
+            Host.ActiveEditors.Open(.Path, .LineNumber)
+        End With
+    End Sub
+    
+End Class

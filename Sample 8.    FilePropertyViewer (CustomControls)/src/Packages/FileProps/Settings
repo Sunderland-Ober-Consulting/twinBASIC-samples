@@ -1,0 +1,41 @@
+{
+	"configuration.inherits": "Defaults",
+	"project.buildPath": "${SourcePath}\\Build\\${ProjectName}_${Architecture}.${FileExtension}",
+	"project.buildType": "Package TWINPACK",
+	"project.description": "FilePropertyExplorer",
+	"project.exportPathIsV2": true,
+	"project.id": "{4EE417B6-689D-44E5-88DF-258DD6A51C94}",
+	"project.licence": "MIT",
+	"project.name": "FileProps",
+	"project.optionExplicit": true,
+	"project.packageVisibility": "PUBLIC",
+	"project.references": [
+		{
+			"id": "{00020430-0000-0000-C000-000000000046}",
+			"lcid": 0,
+			"name": "OLE Automation",
+			"path32": "C:\\Windows\\SysWOW64\\stdole2.tlb",
+			"path64": "C:\\Windows\\System32\\stdole2.tlb",
+			"versionMajor": 2,
+			"versionMinor": 0
+		},
+		{
+			"id": "{4AFFC9A0-5F99-101B-AF4E-00AA003F0F07}",
+			"lcid": 0,
+			"name": "Microsoft Access 11.0 Object Library",
+			"path32": "C:\\Program Files (x86)\\Microsoft Office 2003\\OFFICE11\\MSACC.OLB",
+			"path64": "C:\\Program Files\\Microsoft Office\\Root\\Office16\\MSACC.OLB",
+			"versionMajor": 9,
+			"versionMinor": 0
+		}
+	],
+	"project.versionBuild": 1,
+	"project.versionMajor": 1,
+	"project.versionMinor": 7,
+	"project.versionRevision": 0,
+	"project.warnings": {
+		"errors": [],
+		"ignored": []
+	},
+	"runtime.useUnicodeStandardLibrary": true
+}

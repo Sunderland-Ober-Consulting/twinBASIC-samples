@@ -1,0 +1,166 @@
+Private Class TodoItem
+    Enum EnumTodoPriority
+        LOW = -1
+        NORMAL = 0
+        HIGH = 1
+        URGENT = 2
+    End Enum
+    
+    Public ID As LongLong
+    Public Path As String
+    Public LineNumber As Long
+    Public Created As Date
+    Public Priority As EnumTodoPriority
+    Public Text As String
+    
+    Private Parent As TodoItems
+    Private Widget As HtmlElement
+    
+    Public Sub New(ByVal Parent As TodoItems, ByVal ID As LongLong, ByVal Path As String, ByVal LineNumber As Long)
+        Set Me.Parent = Parent
+        Me.ID = ID
+        Me.Path = Path
+        Me.LineNumber = LineNumber
+        Me.Created = Now()
+        Me.Priority = NORMAL
+        Me.Text = vbNullString
+    End Sub
+    
+    Public Sub New(ByVal Parent As TodoItems, ByVal Serialization As String)
+        Set Me.Parent = Parent
+        Me.Deserialize(Serialization)
+    End Sub
+    
+    Public Sub CreateMonacoWidget(cEditor As CodeEditor, Optional ByVal IsNewlyAdded As Boolean)
+        Dim myCss As String = StrConv(LoadResDataInternal("styles.css", "STYLESHEETS"), VbStrConv.vbFromUTF8)
+        
+        ' TIP: passing zero for the column number creates a full-width widget
+        Set Widget = cEditor.AddMonacoWidget(Me.LineNumber, 0, _
+                "<div id='todoWidget'>" & _
+                    "TODO " & _
+                    "<select id='todoPriority' type='text'>" & _
+                        "<option value='2'>URGENT</option>" & _
+                        "<option value='1'>HIGH</option>" & _
+                        "<option value='0'>NORMAL</option>" & _
+                        "<option value='-1'>LOW</option>" & _
+                    "</select>" & _
+                    "<input id='todoInput' type='text'></input>" & _
+                    "<div id='todoCreated'></div>" & _
+                    "<div id='todoRemove'>X</div>" & _
+                "</div>", myCss)
+        
+        With Widget
+            .ChildDomElements("todoPriority").Properties.value = Me.Priority
+            .ChildDomElements("todoInput").Properties.value = Me.Text
+            .ChildDomElements("todoCreated").Properties.innerText = CStr(Me.Created)
+                    
+            .AddEventListener("move", AddressOf onMoved, Me.ID)
+            .ChildDomElements("todoPriority").AddEventListener("change", AddressOf onTodoPriorityChange, Me.ID)
+            .ChildDomElements("todoInput").AddEventListener("keyup", AddressOf onTodoInputChange, Me.ID)
+            .ChildDomElements("todoRemove").AddEventListener("click", AddressOf onTodoRemoveClicked, Me.ID)
+
+            If IsNewlyAdded = True Then
+                .ChildDomElements("todoInput").Properties.focus()
+            End If
+        End With
+        
+    End Sub
+    
+    Public Property Get PriorityStr() As String
+    	Select Case Me.Priority
+            Case EnumTodoPriority.LOW
+                Return "Low"
+            Case EnumTodoPriority.NORMAL
+                Return "Normal"
+            Case EnumTodoPriority.HIGH
+                Return "High"
+            Case EnumTodoPriority.URGENT
+                Return "Urgent"
+        End Select
+    End Property
+    
+    Public Property Get PriorityColor() As String
+        Select Case Me.Priority
+            Case EnumTodoPriority.LOW
+                Return "grey"
+            Case EnumTodoPriority.NORMAL
+                Return "yellow"
+            Case EnumTodoPriority.HIGH
+                Return "orange"
+            Case EnumTodoPriority.URGENT
+                Return "red"
+        End Select
+    End Property
+    
+    Public Sub CreateHtmlListItem(listview As Object)
+    	' As seen in other listview examples, we use the raiseEvent() feature to raise events on the listview itself
+        ' (which is important since the listview is a virtual listview where the HTML content here is only 
+        '   used when the item is visible on screen, and so normal event binding isn't possible)
+        Dim onClickEvent As String = "raiseEvent(""onClickTodo"", event, true, " & Me.ID & ")"
+        listview.addItem("<div class='todoListItem' onclick='" & onClickEvent & "'>" & _
+                            "<div class='fieldCreated'>" & _
+                                Me.Created & _
+                            "</div>" & _
+                            "<div class='fieldLineNumber'>LINE " & _
+                                Me.LineNumber & _
+                            "</div>" & _
+                            "<div class='fieldPriority' style='color: " & PriorityColor & "'>" & _
+                                Me.PriorityStr & _
+                            "</div>" & _
+                            "<div class='fieldPath'>" & _
+                                Me.Path & _
+                            "</div>" & _
+                            "<div class='fieldText'>" & _
+                                Me.Text & _
+                            "</div>" & _
+                        "</div>")
+    End Sub
+    
+    Private Sub onTodoPriorityChange(ByVal eventInfo As HtmlEventProperties)
+        Me.Priority = Widget.ChildDomElements(eventInfo.target.id).Properties.value
+        Me.Parent.OnChangedItem()
+    End Sub
+
+    Private Sub onTodoInputChange(ByVal eventInfo As HtmlEventProperties)
+        Me.Text = Widget.ChildDomElements(eventInfo.target.id).Properties.value
+        Me.Parent.OnChangedItem()
+    End Sub
+    
+    Private Sub onTodoRemoveClicked(ByVal eventInfo As HtmlEventProperties)
+        Widget.Remove()
+        Me.Parent.OnRemovedItem(Me)
+    End Sub
+                
+    Private Sub onMoved(ByVal eventInfo As HtmlEventProperties)
+    	' move event of the widget fires if the widget is moved automatically in response to user actions
+        ' (such as adding new lines above the widget causing the widget line number to change)
+        Me.LineNumber = eventInfo.lineNumber
+        Me.Parent.OnChangedItem()
+    End Sub
+    
+    Public Function Serialize() As String
+        Dim Serialization As String
+            Serialization &= Me.ID
+            Serialization &= AsciiFieldDelimiter
+            Serialization &= SerializeProtectString(Me.Path)
+            Serialization &= AsciiFieldDelimiter
+            Serialization &= Me.LineNumber
+            Serialization &= AsciiFieldDelimiter
+            Serialization &= CDbl(Me.Created)      ' to avoid localization issues
+            Serialization &= AsciiFieldDelimiter
+            Serialization &= Me.Priority
+            Serialization &= AsciiFieldDelimiter
+            Serialization &= SerializeProtectString(Me.Text)
+        Return Serialization
+    End Function
+    
+    Public Sub Deserialize(ByVal Serialization As String)
+        Dim Fields As Variant = Split(Serialization, AsciiFieldDelimiter)
+        Me.ID = Fields(0)
+        Me.Path = Fields(1)
+        Me.LineNumber = Fields(2)
+        Me.Created = CDate(Fields(3))
+        Me.Priority = Fields(4)
+        Me.Text = Fields(5)
+    End Sub
+End Class

@@ -1,0 +1,535 @@
+Module MainModule
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        ' This is the entry point for all tb AddIns.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
+        Return New WaynesWorldAddin(Host)
+    End Function
+End Module
+
+Private Class WaynesWorldAddin
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+    
+    Private WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents Button1 As Button            ' Button offers a OnClick event
+    Private WithEvents Button2 As Button
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+                         
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "WaynesWorld AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+    
+        With Host.DebugConsole
+            .PrintText("[WaynesWorldAddin] Host.CompilerVersion: " & Host.CompilerVersion)
+            .PrintText("[WaynesWorldAddin] Host.IDEWindowHandle: " & Hex(Host.IDEWindowHandle))
+            .PrintText("[WaynesWorldAddin] Host.IDEProcessID: " & Host.IDEProcessID)
+            .PrintText("[WaynesWorldAddin] ProjectPath: " & Host.CurrentProject.Path)
+            .PrintText("[WaynesWorldAddin] ProjectName: " & Host.CurrentProject.Name)
+        End With
+            
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI
+            
+            Dim ButtonIconData() As Byte
+            ButtonIconData = LoadResDataInternal("button1.png", "ICONS")
+            Set Button1 = .AddButton("TestImageButton", "Test Image Button", ButtonIconData)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI
+    
+            Set Button2 = .AddButton("ShowToolWindow", "WaynesToolWindow")
+            
+        End With
+    End Sub
+
+    Private Sub Button1_OnClick()
+        Host.ShowMessageBox("You clicked the image button!", "OK", "News alert...")
+    End Sub
+    
+    Private Sub Button2_OnClick()
+        Const cssButtonBackgroundImage As String = "linear-gradient(to right, #36D1DC 0%, #5B86E5  51%, #36D1DC  100%)"
+
+        Set myToolWindow = Host.ToolWindows.Add("WaynesToolWindow", "WaynesWindowData")
+        With myToolWindow
+            .Title = "WaynesToolWindow Title!"
+            With .RootDomElement
+                 
+                With .Properties
+                    .style.display = "flex"
+                    .style.flexDirection = "column"
+                    .style.gap = "10px"
+                    .style.margin = "10px"
+                    .suggestedWidth = "350px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "600px"
+                End With
+
+                With .ChildDomElements.Add("mySeperator1", "h1")
+                    With .Properties
+                        .style.textAlign = "center"
+                        .innerText = " --- CURRENT PROJECT ---"
+                    End With
+                End With
+                
+                With .ChildDomElements.Add("myButton1", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "1. CurrentProject.Name (property-get)"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectNameClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton2", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "2. CurrentProject.Path (property-get)"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectPathClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton3", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "3. CurrentProject.Save()"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectSaveClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton4", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "4. CurrentProject.Close()"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectCloseClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton5", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "5. CurrentProject.Build()"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectBuildClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton6", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "6. CurrentProject.Clean()"
+                    End With
+                    .AddEventListener("click", AddressOf CurrentProjectCleanClick)
+                End With
+                
+                ' create a div to hold both a text box and an adjacent label...
+                With .ChildDomElements.Add("myGroup", "div")
+                    With .Properties
+                        .style.display = "flex"
+                        .style.alignItems = "center"
+                    End With
+                    
+                    ' create sub flex elements...
+                    With .ChildDomElements.Add("myExpressionBox", "input")
+                        With .Properties
+                            .type = "text"
+                            .style.borderRadius = "3px"
+                            .style.padding = "5px"
+                            .value = "10.5 * 4"
+                        End With
+                        .AddEventListener("keyup", AddressOf CurrentProjectKeyUp)
+                    End With
+                    
+                    With .ChildDomElements.Add("myLabel", "span")
+                        With .Properties
+                            .innerText = "(press enter to evaluate)"
+                        End With
+                    End With
+                End With
+                
+                With .ChildDomElements.Add("mySeperator2", "h1")
+                    With .Properties
+                        .style.textAlign = "center"
+                        .innerText = " --- DEBUG CONSOLE ---"
+                    End With
+                End With
+                
+                With .ChildDomElements.Add("myButton7", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "7. DebugConsole.PrintText"
+                    End With
+                    .AddEventListener("click", AddressOf DebugConsolePrintTextClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton8", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "8. DebugConsole.Clear"
+                    End With
+                    .AddEventListener("click", AddressOf DebugConsoleClearClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton9", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "9. DebugConsole.SetFocus"
+                    End With
+                    .AddEventListener("click", AddressOf DebugConsoleSetFocusClick)
+                End With
+                
+                With .ChildDomElements.Add("mySeperator3", "h1")
+                    With .Properties
+                        .style.textAlign = "center"
+                        .innerText = " --- GENERAL ---"
+                    End With
+                End With
+                                
+                With .ChildDomElements.Add("myButton10", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "10. ShowNotification"
+                    End With
+                    .AddEventListener("click", AddressOf ShowNotificationClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton11", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "11. ShowMessageBox"
+                    End With
+                    .AddEventListener("click", AddressOf ShowMessageBoxClick)
+                End With
+
+                With .ChildDomElements.Add("mySeperator4", "h1")
+                    With .Properties
+                        .style.textAlign = "center"
+                        .innerText = " --- ACTIVE EDITOR ---"
+                    End With
+                End With
+                
+                With .ChildDomElements.Add("myButton12", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "12. ActiveEditors(0).Path (property)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorPathClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton13", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "13. ActiveEditors(0).Close"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorCloseClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton14", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "14. ActiveEditors(0).Save"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorSaveClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton15", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "15. ActiveEditors(0).SetFocus"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorSetFocusClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton16", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "16. ActiveEditors(0).IsDirty (CodeEditor property)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorIsDirtyClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton17", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "17. ActiveEditors(0).ExecuteMonacoCommand('actions.find')"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorShowFindClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton18", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "18. ActiveEditors(0).ExecuteMonacoCommand('closeFindWidget')"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorHideFindClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton19", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "19. ActiveEditors(0).SelectedText (property-get)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorSelectedTextClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton20", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "20. ActiveEditors(0).SelectedText (property-let)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorSelectedTextLetClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton21", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "21. ActiveEditors(0).Text (property-get)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorTextClick)
+                End With
+                
+                With .ChildDomElements.Add("myButton22", "div")
+                    With .Properties
+                        .style.backgroundImage = cssButtonBackgroundImage
+                        .style.border = "2px solid grey"
+                        .style.borderRadius = "10px"
+                        .style.padding = "5px"
+                        .style.color = "white"
+                        .style.cursor = "pointer"
+                        .innerText = "22. ActiveEditors(0).Text (property-let)"
+                    End With
+                    .AddEventListener("click", AddressOf ActiveEditorTextLetClick)
+                End With
+                
+            End With
+            
+            ' Toolwindows are initially created invisible
+            .Visible = True
+        End With
+    End Sub
+    
+    Private Sub CurrentProjectNameClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ShowMessageBox("Host.CurrentProject.Name: " & vbCrLf & vbCrLf & Host.CurrentProject.Name, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub CurrentProjectPathClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ShowMessageBox("Host.CurrentProject.Path: " & vbCrLf & vbCrLf & Host.CurrentProject.Path, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub CurrentProjectSaveClick(ByVal eventInfo As HtmlEventProperties)
+        Host.CurrentProject.Save
+    End Sub
+    
+    Private Sub CurrentProjectCloseClick(ByVal eventInfo As HtmlEventProperties)
+        Host.CurrentProject.Close
+    End Sub
+    
+    Private Sub CurrentProjectBuildClick(ByVal eventInfo As HtmlEventProperties)
+        Host.CurrentProject.Build
+    End Sub
+    
+    Private Sub CurrentProjectCleanClick(ByVal eventInfo As HtmlEventProperties)
+        Host.CurrentProject.Clean
+    End Sub
+    
+    Private Sub CurrentProjectKeyUp(ByVal eventInfo As HtmlEventProperties)
+        If eventInfo.key = "Enter" Then
+            On Error GoTo ErrorHandler
+            Host.ShowMessageBox(Host.CurrentProject.Evaluate(eventInfo.target.value), "OK", "Host.CurrentProject.Evaluate RESULT:")
+        End If
+        Exit Sub
+    ErrorHandler:
+        Host.ShowMessageBox("ERROR " & Err.Number & vbCrLf & vbCrLf & Err.Description, "OK", "ERROR")
+    End Sub
+    
+    Private Sub DebugConsolePrintTextClick(ByVal eventInfo As HtmlEventProperties)
+        Host.DebugConsole.PrintText("Hello there from WaynesWorldAddIn!")
+    End Sub
+    
+    Private Sub DebugConsoleClearClick(ByVal eventInfo As HtmlEventProperties)
+        Host.DebugConsole.Clear
+    End Sub
+    
+    Private Sub DebugConsoleSetFocusClick(ByVal eventInfo As HtmlEventProperties)
+        Host.DebugConsole.SetFocus
+    End Sub
+    
+    Private Sub ShowNotificationClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ShowNotification("Hello there from WaynesWorldAddIn!")
+    End Sub
+        
+    Private Sub ShowMessageBoxClick(ByVal eventInfo As HtmlEventProperties)
+        Select Case Host.ShowMessageBox("Hello there from WaynesWorldAddIn!", "button1|button2|button3", "Choose an option")
+            Case 0
+                Host.ShowMessageBox("you selected button1", "ok", "option")
+            Case 1
+                Host.ShowMessageBox("you selected button2", "ok", "option")
+            Case 2
+                Host.ShowMessageBox("you selected button3", "ok", "option")
+            Case -1
+                Host.ShowMessageBox("you closed the message box", "ok", "option")
+        End Select
+    End Sub
+    
+    Private Sub ActiveEditorPathClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ShowMessageBox("Host.ActiveEditors(0).Path: " & vbCrLf & vbCrLf & Host.ActiveEditors(0).Path, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub ActiveEditorCloseClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ActiveEditors(0).Close
+    End Sub
+    
+    Private Sub ActiveEditorSaveClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ActiveEditors(0).Save
+    End Sub
+    
+    Private Sub ActiveEditorSetFocusClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ActiveEditors(0).SetFocus
+    End Sub
+    
+    Private Sub ActiveEditorIsDirtyClick(ByVal eventInfo As HtmlEventProperties)
+        Host.ShowMessageBox("Host.ActiveEditors(0).IsDirty: " & vbCrLf & vbCrLf & Host.ActiveEditors(0).IsDirty, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub ActiveEditorShowFindClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        CodeEditor.ExecuteMonacoCommand("actions.find")
+    End Sub
+                
+    Private Sub ActiveEditorHideFindClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        CodeEditor.ExecuteMonacoCommand("closeFindWidget")
+    End Sub
+    
+    Private Sub ActiveEditorSelectedTextClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        Host.ShowMessageBox("Host.ActiveEditors(0).SelectedText: " & vbCrLf & vbCrLf & CodeEditor.SelectedText, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub ActiveEditorSelectedTextLetClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        CodeEditor.SelectedText = "This is the replacement text"
+    End Sub
+    
+    Private Sub ActiveEditorTextClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        Host.ShowMessageBox("Host.ActiveEditors(0).Text: " & vbCrLf & vbCrLf & CodeEditor.Text, "OK", "Addin message...")
+    End Sub
+    
+    Private Sub ActiveEditorTextLetClick(ByVal eventInfo As HtmlEventProperties)
+        Dim CodeEditor As CodeEditor = Host.ActiveEditors(0)
+        CodeEditor.Text = "This is the replacement text"
+    End Sub
+        
+End Class

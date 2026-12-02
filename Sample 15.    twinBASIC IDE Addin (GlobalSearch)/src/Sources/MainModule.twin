@@ -1,0 +1,398 @@
+Module MainModule
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        ' This is the entry point for all tb AddIns.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
+        Return New GlobalSearchAddIn(Host)
+    End Function
+End Module
+ 
+Private Class GlobalSearchAddIn
+      
+    Implements AddIn                        ' all tB Addins must support this interface.  Currently just has a Property Get Name() member
+        
+    Private Delegate Sub TIMERPROC (ByVal hwnd As LongPtr, ByVal uMsg As Long, ByVal idEvent As LongPtr, dwTime As Long)
+    Private DeclareWide Sub KillTimer Lib "user32" (ByVal hwnd As LongPtr, ByVal uIDEvent As LongPtr)
+    Private DeclareWide Function SetTimer Lib "user32" (ByVal hwnd As LongPtr, ByVal nIDEvent As LongPtr, ByVal uElapse As Long, ByVal lpTimerFunc As TIMERPROC) As LongPtr
+    Private PendingDwellEvent As LongPtr
+    
+    Private WithEvents Host As Host                 ' Host offers events such as OnProjectLoaded
+    Private WithEvents myToolbarButton As Button      ' Button offers a OnClick event
+    Private WithEvents myToolWindow As ToolWindow   ' ToolWindow offers a OnClose event
+    Private listviewDivElement As HtmlElement
+    Private listview As Object
+    Private inputBox As HtmlElement
+    Private insidePackagesOption As HtmlElement
+    Private matchCaseOption As HtmlElement
+    Private matchWholeWordOption As HtmlElement
+    Private excludeCommentsOption As HtmlElement
+    
+    Private insidePackages As Boolean
+    Private matchCase As Boolean
+    Private matchWholeWord As Boolean
+    Private excludeComments As Boolean
+                                         
+    Public Sub New(ByVal Host As Host)
+        Set Me.Host = Host
+    End Sub
+    
+    Private Sub Class_Terminate()
+        'MsgBox "twinBASIC host disconnected!"
+    End Sub
+        
+    Private Property Get AddIn_Name() As String
+        Return "GlobalSearchAddIn AddIn"
+    End Property
+    
+    Private Sub Host_OnProjectLoaded()
+        With Host.Toolbars(0)
+            .AddSplitter()                  ' splitter is just a vertical bar to separate the buttons in the UI    
+            Set myToolbarButton = .AddButton("GlobalSearchAddInButton", "Global Search")
+        End With
+        
+        CreateToolWindow()
+        
+    End Sub
+    
+    Private Sub CreateToolWindow()
+        ' We use the registry to store/restore state of the checkbox options
+        insidePackages = GetSetting("GlobalSearchAddIn", "Settings", "insidePackages", "FALSE") = "TRUE"
+        matchCase = GetSetting("GlobalSearchAddIn", "Settings", "matchCase", "FALSE") = "TRUE"
+        matchWholeWord = GetSetting("GlobalSearchAddIn", "Settings", "matchWholeWord", "FALSE") = "TRUE"
+        excludeComments = GetSetting("GlobalSearchAddIn", "Settings", "excludeComments", "FALSE") = "TRUE"
+        
+        Set myToolWindow = Host.ToolWindows.Add("GlobalSearchAddIn", "GlobalSearchAddInData")
+        With myToolWindow
+            .Title = "GLOBAL SEARCH"
+
+            '.Resizable = False
+            
+            ' the CSS stylesheet we use is stored as a resource (RESOURCES\STYLESHEETS\styles.css)
+            Dim myCss As String = StrConv(LoadResDataInternal("styles.css", "STYLESHEETS"), VbStrConv.vbFromUTF8)
+            .ApplyCss(myCss)
+            
+            With .RootDomElement
+                 
+                With .Properties
+                    .suggestedWidth = "350px"       ' used on first opening as a floating tool window
+                    .suggestedHeight = "600px"
+                End With
+
+                ' First bar at the top shows a label and a text box...
+                With .ChildDomElements.Add("searchBarDiv", "div")
+                    ' With .ChildDomElements.Add("searchBarInputLabel", "div")      ' no need for a label, it's obvious.
+                    '     .Properties.innerHTML = "🔍"
+                    ' End With
+                    Set inputBox = .ChildDomElements.Add("searchBarInput", "input")
+                    With inputBox
+                        '.Properties.value = selectedText
+                        .AddEventListener("keyup", AddressOf InputBoxKeyUp)
+                    End With
+                End With
+                
+                ' Second bar at the top shows the checkbox options...
+                With .ChildDomElements.Add("searchBarDiv2", "div")
+                    With .ChildDomElements.Add("searchBarInsidePackagesLabel", "label")
+                        .Properties.innerText = "In packages"
+                        Set insidePackagesOption = .ChildDomElements.Add("searchBarInsidePackages", "input")
+                        With insidePackagesOption
+                            .Properties.type = "checkbox"
+                            .Properties.checked = insidePackages
+                            .AddEventListener("click", AddressOf OptionsChanged)
+                        End With
+                    End With
+                    With .ChildDomElements.Add("searchBarMatchCaseLabel", "label")
+                        .Properties.innerText = "Match case"
+                        Set matchCaseOption = .ChildDomElements.Add("searchBarMatchCase", "input")
+                        With matchCaseOption
+                            .Properties.type = "checkbox"
+                            .Properties.checked = matchCase
+                            .AddEventListener("click", AddressOf OptionsChanged)
+                        End With
+                    End With
+                    With .ChildDomElements.Add("searchBarMatchWholeWordOnlyLabel", "label")
+                        .Properties.innerText = "Whole word"
+                        Set matchWholeWordOption = .ChildDomElements.Add("searchBarMatchWholeWordOnly", "input")
+                        With matchWholeWordOption
+                            .Properties.type = "checkbox"
+                            .Properties.checked = matchWholeWord
+                            .AddEventListener("click", AddressOf OptionsChanged)
+                        End With
+                    End With
+                    With .ChildDomElements.Add("searchBarExcludeCommentsLabel", "label")
+                        .Properties.innerText = "Exclude comments"
+                        Set excludeCommentsOption = .ChildDomElements.Add("searchBarExcludeComments", "input")
+                        With excludeCommentsOption
+                            .Properties.type = "checkbox"
+                            .Properties.checked = excludeComments
+                            .AddEventListener("click", AddressOf OptionsChanged)
+                        End With
+                    End With '
+                End With
+                
+                ' And finally, we have the list view that we populate later
+                Set listviewDivElement = .ChildDomElements.Add("resultsList", "listview")
+                With listviewDivElement
+                    With .Properties
+                        Set listview = .listview
+                        With listview
+                            .setShowScrollbarV(True)       ' We want the vertical scrollbar always-on
+                            .setShowScrollbarH(False)      ' We want the horizontal scrollbar always-off
+                            
+                            ' This is a custom event used in the inline HTML through the raiseEvent() js call
+                            .AddEventListener("onClickMatch", AddressOf ClickedMatch)
+                        End With
+                    End With
+                End With
+                
+            End With
+            
+            
+            ' set focus to the textbox, and select any text within it
+            'inputBox.Properties.focus()
+            'inputBox.Properties.select()
+        End With
+    End Sub
+    
+    Private Function GetActiveCodeEditorSelectedText() As String
+        On Error Resume Next
+            If Host.ActiveEditors.Count > 0 Then
+                If TypeOf Host.ActiveEditors(0) Is CodeEditor Then
+                    Dim activeCodeEditor As CodeEditor = Host.ActiveEditors(0)
+                    Return activeCodeEditor.SelectedText
+                End If
+            End If
+    End Function
+    
+    Private Sub myToolbarButton_OnClick()
+        ' Toolwindows are initially created invisible, unless the panel was left open in the current panel configurations
+        myToolWindow.Visible = True
+        
+        'Dim selectedText As String = GetActiveCodeEditorSelectedText()
+        
+        ' if we did populate the textbox with the selected text, populate the results list now
+        ' (otherwise we wait for the user to enter something in the textbox before populating the results list)
+        'If Len(selectedText) > 0 Then PopulateResults()
+        inputBox.Properties.focus()
+    End Sub
+    
+    Private Function HtmlEncode(Value As String) As String
+        ' Some of these ASCII characters need to be replaced as they would interfere with HTML markup
+        Value = Replace(Value, "&", "&amp;")
+        Value = Replace(Value, "<", "&lt;")
+        Value = Replace(Value, ">", "&gt;")
+        Value = Replace(Value, """", "&quot;")
+        Value = Replace(Value, "'", "&apos;")
+        ' our main HTML document supports UTF-8, so characters in the unicode range don't need to be changed
+        Return Value
+    End Function
+    
+    [ArrayBoundsChecks(False)]   ' we turn this off to improve performance
+    Private Sub CheckAndPopulateTextFileResults(File As File, SearchString As String, SearchStringLen As Long)
+    	
+        Const vbLfChar As Long = Asc(vbLf)
+        Const vbBigAChar As Long = Asc("A")
+        Const vbSmallAChar As Long = Asc("a")
+        Const vbBigZChar As Long = Asc("Z")
+        Const vbSmallZChar As Long = Asc("z")
+        Const vb0Char As Long = Asc("0")
+        Const vb9Char As Long = Asc("9")
+        
+        Dim textContent As String = File.ReadText(If(excludeComments, ReadTextFlags.CommentsToWhitespace, 0))      ' ReadText is valid on all built-in file types (not FileOTHER)
+        Dim textContentLen As Long = Len(textContent)
+        Dim textContentBytes() As Byte              ' populated if a match is found
+                
+        Dim matchesCount As Long = 0
+        Dim matchPoint As Long = 1
+        Dim matchesHTML As String = ""
+        Dim matchesLimitHit As Boolean = False
+        Dim FirstMatchClickEvent As String
+                
+        While matchPoint <> 0
+            matchPoint = InStr(matchPoint, textContent, SearchString, If(matchCase, vbBinaryCompare, vbTextCompare))
+            If matchPoint <> 0 Then
+                If matchWholeWord Then
+                    ' Check that the match is for a whole word, not a subsection of a word
+                    Dim beforeChar As Long = If(matchPoint > 1, Asc(Mid(textContent, matchPoint - 1, 1)), 0)
+                    Dim afterChar As Long = If((matchPoint + SearchStringLen) <= textContentLen, Asc(Mid(textContent, matchPoint + SearchStringLen, 1)), 0)
+                            
+                    Dim beforeCharIsAlphanumeric As Boolean = (((beforeChar >= vbBigAChar) AndAlso (beforeChar <= vbBigZChar)) OrElse _
+                                                                ((beforeChar >= vbSmallAChar) AndAlso (beforeChar <= vbSmallZChar)) OrElse _
+                                                                ((beforeChar >= vb0Char) AndAlso (beforeChar <= vb9Char)))
+                    Dim beforeCharIsWordDelimiter As Boolean = (beforeChar < 128) AndAlso (beforeCharIsAlphanumeric = False)
+                    If beforeCharIsWordDelimiter = False Then GoTo IgnoreMatch
+                    Dim afterCharIsAlphanumeric As Boolean = (((afterChar >= vbBigAChar) AndAlso (afterChar <= vbBigZChar)) OrElse _
+                                                                ((afterChar >= vbSmallAChar) AndAlso (afterChar <= vbSmallZChar)) OrElse _
+                                                                ((afterChar >= vb0Char) AndAlso (afterChar <= vb9Char)))
+                    Dim afterCharIsWordDelimiter As Boolean = (afterChar < 128) AndAlso (afterCharIsAlphanumeric = False)
+                    If afterCharIsWordDelimiter = False Then GoTo IgnoreMatch
+                End If
+                        
+                        
+                If matchesCount = 30 Then
+                    ' we only show the first 30 matches per file, to keep the results list lean
+                    matchesLimitHit = True
+                    Exit While
+                End If
+                                      
+                ' extract the full line of text at this position and output as HTML, with the matching text part highlighted
+                Dim matchPointBeginLinePos As Long = InStrRev(textContent, vbLf, matchPoint)
+                matchPointBeginLinePos += 1
+                Dim matchPointEndLinePos As Long = InStr(matchPoint + SearchStringLen, textContent, vbLf)
+                If matchPointEndLinePos = 0 Then matchPointEndLinePos = Len(textContent) + 1
+                If Mid(textContent, matchPointEndLinePos - 1, 1) = vbCr Then matchPointEndLinePos -= 1
+                Dim matchLineOfTextBefore As String = Mid(textContent, matchPointBeginLinePos, matchPoint - matchPointBeginLinePos)
+                matchLineOfTextBefore = Replace(matchLineOfTextBefore, vbTab, "    ")
+                matchLineOfTextBefore = LTrim(matchLineOfTextBefore)
+                Dim matchLineOfTextAfter As String = Mid(textContent, matchPoint + SearchStringLen, matchPointEndLinePos - (matchPoint + SearchStringLen))
+                matchLineOfTextAfter = Replace(matchLineOfTextAfter, vbTab, "    ")
+                matchLineOfTextAfter = RTrim(matchLineOfTextAfter)
+                
+                If excludeComments Then
+                    
+                End If
+                         /*                           
+                ' work out the line number where this match was found */
+                Dim linePosition As Long = 0
+                Const CharSize As Long = 2      ' sizeof(wchar_t)
+                If IsArrayInitialized(textContentBytes) = False Then
+                    textContentBytes = textContent
+                End If
+                Dim pos As Long = 0
+                Dim searchPosEnd As Long = matchPointBeginLinePos * CharSize
+                While pos < searchPosEnd
+                        If (textContentBytes(pos) = vbLfChar) AndAlso (textContentBytes(pos + 1) = 0) Then
+                        linePosition += 1
+                    End If
+                    pos += CharSize
+                Wend
+                linePosition += 1       ' 1-based
+
+                ' work out the column number where this match was found
+                Dim columnPos As Long = matchPoint - matchPointBeginLinePos
+                columnPos += 1          ' 1-based
+                        
+                ' We've split the matched line of text into three parts: matchLineOfTextBefore & SearchString & matchLineOfTextAfter
+                '  output it in a HTML div, highlighting the SearchString element, and making the div clickable by using raiseEvent() on the JS side
+                ' TIP: raiseEvent is defined as raiseEvent(eventName, eventInfo, stopPropagation, ...customData)
+                '  you can pass any number of args to the customData (like a ParamArray) and they are accessible in the event via 'eventInfo.customDataX' where X is a numeric starting at zero
+                ' TIP2: we registered the event listener for onClickMatch earlier in the initialization of the tool window
+                Dim onClickEvent As String = "raiseEvent(""onClickMatch"", event, true, """ & HtmlEncode(File.Path) & """, " & linePosition & ", " & columnPos & ")"
+                Dim actualMatchData As String = Mid(textContent, matchPoint, SearchStringLen)   ' can't use SearchString as the string case may not match
+                        
+                matchesHTML += "<div class='colMatchOuter'><div class='colMatch' onclick='" & onClickEvent & "'>" & _
+                                    HtmlEncode(matchLineOfTextBefore) & _
+                                        "<div class='matchPart'>" & HtmlEncode(actualMatchData) & "</div>" & _
+                                    HtmlEncode(matchLineOfTextAfter) & _
+                                "</div>" & _
+                                "<div class='lineInfo'>[" & linePosition & "," & columnPos & "]</div></div>"
+                
+                If matchesCount = 0 Then FirstMatchClickEvent = onClickEvent
+                matchesCount += 1
+
+            IgnoreMatch:
+                matchPoint += SearchStringLen
+            End If
+        Wend
+                
+        If matchesCount <> 0 Then
+            Dim tbIconClass As String
+            Select Case File.Type
+                Case FileBAS
+                tbIconClass = "tbIconBlue"
+                Case FileCLS
+                    tbIconClass = "tbIconOrange"
+                Case FileTWIN
+                    tbIconClass = "tbIconRed"
+                Case Else
+                    tbIconClass = "tbIconGeneric"
+            End Select
+                    
+            listview.addItem("<div class='image " & tbIconClass & "'></div>" & _
+                            "<div class='content' onclick='" & FirstMatchClickEvent & "'>" & _
+                                "<div class='topRow'>" & _
+                                    "<div class='colName'>" & HtmlEncode(File.Name) & "</div>" & _
+                                    "<div class='colInfo'>" & File.DataLen & " bytes</div>" & _
+                                "</div>" & _ 
+                                "<div class='colPath'>" & HtmlEncode(File.Path) & "</div>" & _
+                                "<div class='colMatchCount'>" & matchesCount & If(matchesLimitHit, "+", "") & " " & If(matchesCount > 1, "matches", "match") & "</div>" & _
+                                matchesHTML & _
+                            "</div>")
+        End If
+    End Sub
+    
+    Private Sub PopulateFolderResultsRecursive(Folder As Folder, SearchString As String, SearchStringLen As Long)
+        If SearchStringLen = 0 Then
+            Exit Sub
+        End If
+        
+        If (insidePackages = False) AndAlso (Folder.IsPackagesFolder = True) Then
+          	Exit Sub
+        End If
+        
+        Dim folderItem As FileSystemItem
+        For Each folderItem In Folder
+            If TypeOf folderItem Is Folder Then
+                PopulateFolderResultsRecursive(folderItem, SearchString, SearchStringLen)
+            Else
+                Dim file As File = folderItem
+                If (file.Type <> FileOTHER) And (file.Type <> FileJSON) Then        ' ignore Settings file
+                    CheckAndPopulateTextFileResults(file, SearchString, SearchStringLen)
+                End If
+            End If
+        Next
+    End Sub
+    
+    Private Sub PopulateResults()
+        listview.clear()
+        Dim inputValue As String = inputBox.Properties.value
+        PopulateFolderResultsRecursive(Host.CurrentProject.RootFolder, inputValue, Len(inputValue))
+    End Sub
+    
+    Private Sub OptionsChanged(ByVal eventInfo As HtmlEventProperties)
+        ' We store the options state in the registry so we can restore them when we next open
+        insidePackages = insidePackagesOption.Properties.checked
+        matchCase = matchCaseOption.Properties.checked
+        matchWholeWord = matchWholeWordOption.Properties.checked
+        excludeComments = excludeCommentsOption.Properties.checked
+        
+        SaveSetting("GlobalSearchAddIn", "Settings", "insidePackages", If(insidePackages, "TRUE", "FALSE"))
+        SaveSetting("GlobalSearchAddIn", "Settings", "matchCase", If(matchCase, "TRUE", "FALSE"))
+        SaveSetting("GlobalSearchAddIn", "Settings", "matchWholeWord", If(matchWholeWord, "TRUE", "FALSE"))
+        SaveSetting("GlobalSearchAddIn", "Settings", "excludeComments", If(excludeComments, "TRUE", "FALSE"))
+        
+        PopulateResults()
+    End Sub
+    
+    Private Sub UserInputDwellTimeout(ByVal hwnd As LongPtr, ByVal uMsg As Long, ByVal idEvent As LongPtr, dwTime As Long)
+        KillTimer(vbNullPtr, PendingDwellEvent)
+        PendingDwellEvent = vbNullPtr
+        PopulateResults()
+    End Sub
+    
+    Private Sub InputBoxKeyUp(ByVal eventInfo As HtmlEventProperties)
+        'Host.DebugConsole.PrintText "InputBoxKeyUp: " & inputBox.Properties.value
+        ' Allow for a small dwell time whilst the user finishes typing
+        If PendingDwellEvent <> vbNullPtr Then
+            KillTimer(vbNullPtr, PendingDwellEvent)
+        End If
+        PendingDwellEvent = SetTimer(vbNullPtr, 0, 1000, AddressOf UserInputDwellTimeout)
+    End Sub
+       
+    Private Sub ClickedMatch(ByVal eventInfo As HtmlEventProperties)
+    	' we passed some extra custom arguments to the raiseEvent() JS call.  
+        ' We retrieve the values here, and use them to open the correct editor in the IDE
+        Dim matchPath As String = eventInfo.customData0
+        Dim matchLinePosition As Long = eventInfo.customData1
+        Dim matchColumnPosition As Long = eventInfo.customData2
+        Host.ActiveEditors.Open(matchPath, matchLinePosition, matchColumnPosition)
+        Host.ActiveEditors.Item(0).SetFocus
+    End Sub
+    
+    Private Sub myToolWindow_OnClose()
+        CreateToolWindow()
+        'Host.ShowMessageBox("myToolWindow_OnClose", "OK", "blah")
+    End Sub
+        
+End Class

@@ -1,0 +1,105 @@
+
+
+
+' This example shows how to create an ActiveX control that hosts a Monaco editor
+' It exposes the following to the host ActiveX control:
+'   event EventContentChanged
+'   event EventMonacoReady
+'   sub SetMonacoData(type, data)       -> type: e.g. "sql"/"javascript"/"html"/"css"
+'   function GetMonacoData()
+'
+'   you can listen to the events in your host as per any normal control event
+'   In VBA, you typically call the exposed methods via the root ActiveX control Object member 
+'     ( e.g. myControl.Object.SetMonacoData("javascript", "function abc() {}") )
+ 
+
+
+[InterfaceId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA05")]
+Interface IJavascriptExposedHost
+	
+    ' It's good practice to keep the methods you want to expose to javascript in a seperate interface
+    Sub EventContentChanged()
+    Sub EventMonacoReady()
+
+End Interface
+
+[Description("")]
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+[ClassId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA02")]
+[InterfaceId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA03")]
+[EventInterfaceId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA04")]
+[COMControl]
+Class myMonacoControl
+
+    Implements IJavascriptExposedHost
+
+    Public Event MonacoContentChanged()
+    Public Event MonacoReady()
+
+    Private dataPath As String
+    Private liveDataResult As String
+    Private gotLiveDataResult As Boolean
+
+    Private Sub WebView_Error(ByVal code As Long, ByVal msg As String) Handles WebView.Error
+
+        ' If the WebView2 runtime is not installed, we'll get an error code of ERR_FILE_NOT_FOUND here
+        Const ERR_FILE_NOT_FOUND As Long = &H80070002
+        If code = ERR_FILE_NOT_FOUND Then
+            MsgBox("Failed to initialize the WebView2 control.  Please check that the WebView2 runtime (Evergreen) is installed on this machine.")
+        Else
+            MsgBox("WebView2 Runtime Error " & Hex(code) & vbCrLf & vbCrLf & msg)
+        End If
+
+    End Sub
+    
+    Private Sub WebView_Ready() Handles WebView.Ready
+
+        CopyResourcesFolderContentsToLocalPath("MONACO_DEMO", dataPath)
+
+        On Error GoTo 0
+        Me.WebView.SetVirtualHostNameToFolderMapping("monaco.example", dataPath & "\", wv2ResourceAllow)
+        Me.WebView.Navigate("https://monaco.example/index.html")
+
+        ' It's good practice to limit the methods you expose to javascript, so we use a seperate interface
+        ' that only exposes the methods we explicitly want to share with javascript.
+        ' As we are using this to raise events which may cause re-entrancy into WebView2, we use UseDeferredInvoke
+        Dim javascripthostInterface As IJavascriptExposedHost = Me
+        Me.WebView.AddObject("myHost", javascripthostInterface, UseDeferredInvoke:=True)
+
+    End Sub
+
+    Private Sub WebView_NavigationComplete(ByVal IsSuccess As Boolean, ByVal WebErrorStatus As Long) Handles WebView.NavigationComplete
+        WebView.JsRunAsync("initMonaco")
+    End Sub
+
+    Private Sub WebView_Create() Handles WebView.Create
+        ' The Create event happens just before we create the WebView2 instance, so it gives us an opportunity
+        ' to override the UserDataFolder...        
+        dataPath = GetSpecialFolder(KnownFolders_CSIDLs.CSIDL_LOCAL_APPDATA) & "\tbMonacoActiveXDemo"
+        Me.WebView.EnvironmentOptions.UserDataFolder = dataPath
+    End Sub
+    
+    Private Sub DevTools_Click() Handles DevTools.Click
+        Me.WebView.OpenDevToolsWindow()
+    End Sub
+
+    ' Handle events that come in from the javascript side...
+    ' Here, we capture the event raised from the javascript side and pass it on to our ActiveX host
+    Private Sub EventContentChanged() Implements IJavascriptExposedHost.EventContentChanged
+        RaiseEvent MonacoContentChanged()
+    End Sub
+
+    Private Sub EventMonacoReady() Implements IJavascriptExposedHost.EventMonacoReady
+        RaiseEvent MonacoReady()
+    End Sub
+
+    ' Expose some methods to our ActiveX host
+    Public Sub SetMonacoData(ByVal type As String, ByVal data As String)
+        WebView.JsRunAsync("setMonacoData", type, data)
+    End Sub
+
+    Public Function GetMonacoData() As String
+        Return WebView.JsRun("getMonacoData")
+    End Function
+        
+End Class

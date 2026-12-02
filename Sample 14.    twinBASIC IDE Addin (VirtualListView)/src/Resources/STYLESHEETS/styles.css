@@ -1,0 +1,27 @@
+
+/* every listview row has the listItem class */
+#myList div.listItem
+{
+    display: flex;
+    border-bottom: 1px solid rgba(128,128,128,0.5);
+}
+
+#myList div.listitem:hover
+{
+    background-color: rgba(128,128,128,0.2);
+    cursor: pointer;
+}
+
+.selectedItem
+{
+    background-image: linear-gradient(to right top, #1d4174, #5c386e, #802f55, #8c3534, #814a12);
+    color: white;
+    font-weight: bold;
+    width: 100%;
+    padding: 10px;
+}
+
+.unselectedItem
+{
+    padding: 10px;
+}

@@ -1,0 +1,83 @@
+Private Class TodoItems
+    Public Addin As TodoAddin
+    Private MaxId As LongLong = 0       ' used to generate unique IDs for the TODO items
+    Private InternalCollection As Collection = New Collection
+    
+    Public Sub New(ByVal Addin As TodoAddin)
+        Set Me.Addin = Addin
+        LoadFromProject()
+    End Sub
+    
+    Public Property Get Item(ByVal ID As LongLong) As TodoItem
+        Return InternalCollection.Item(CStr(ID))    ' by key
+    End Property
+    
+    Public Function Add(ByVal Path As String, ByVal LineNumber As Long) As TodoItem
+        Me.MaxId += 1
+        Dim NewItem As TodoItem = New TodoItem(Me, Me.MaxId, Path, LineNumber)
+        Me.InternalCollection.Add(NewItem, CStr(NewItem.ID))
+        OnChangedItem()
+        Return NewItem
+    End Function
+
+    Friend Sub OnChangedItem()
+    	If Addin.Toolwindow IsNot Nothing Then
+            Dim listView As Object = Addin.Toolwindow.RootDomElement.ChildDomElements.Item("resultsList").Properties.listview
+            listView.clear()
+            Me.CreateHtmlList(listView)
+        End If
+        Me.SaveToProject()
+    End Sub
+        
+    Friend Sub OnRemovedItem(Item As TodoItem)
+    	Me.InternalCollection.Remove(CStr(Item.ID))
+        OnChangedItem()
+    End Sub
+    
+    Public Sub CreateMonacoWidgets(cEditor As CodeEditor)
+        Dim cEditorPath As String = cEditor.Path
+        Dim Item As TodoItem
+        For Each Item In Me.InternalCollection
+            If Item.Path = cEditorPath Then
+                Item.CreateMonacoWidget(cEditor)
+            End If
+        Next
+    End Sub
+    
+    Public Sub CreateHtmlList(listview As Object)
+        Dim Item As TodoItem
+        For Each Item In Me.InternalCollection
+            Item.CreateHtmlListItem(listview)
+        Next
+    End Sub
+    
+    Public Sub LoadFromProject()
+        Me.Deserialize(Me.Addin.Host.CurrentProject.LoadMetaData("WaynesTodoItemsData"))
+    End Sub
+    Public Sub SaveToProject()
+        Me.Addin.Host.CurrentProject.SaveMetaData("WaynesTodoItemsData", Me.Serialize())
+    End Sub
+    
+    Public Function Serialize() As String
+        Dim Serialization As String
+            Dim Item As TodoItem
+            For Each Item In Me.InternalCollection
+                If Len(Serialization) > 0 Then Serialization &= AsciiRecordDelimiter
+                Serialization &= Item.Serialize()
+            Next
+        Return Serialization
+    End Function
+        
+    Public Sub Deserialize(ByVal Serialization As String)
+        Me.InternalCollection.Clear()
+        Me.MaxId = 0
+        
+        Dim Records As Variant = Split(Serialization, AsciiRecordDelimiter)
+        Dim RecordSerialized As String
+        For Each RecordSerialized In Records
+            Dim NewItem As TodoItem = New TodoItem(Me, RecordSerialized)
+            Me.InternalCollection.Add(NewItem, CStr(NewItem.ID))
+            If NewItem.ID > Me.MaxId Then Me.MaxId = NewItem.ID
+        Next
+    End Sub
+End Class
