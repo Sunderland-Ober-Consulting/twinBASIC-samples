@@ -1,3 +1,5 @@
+[![twinBASIC](https://github.com/twinbasic/twinbasic/raw/main/twinBASIClogo1.png)
+
 # Samples
 
 This repository hosts online copies of all the built-in twinBASIC sample projects. The IDE ships with 30 sample projects, in the **Samples** section of the [**New / Open Project**](https://docs.twinbasic.com/tB/IDE/Starting/New-Project) dialog. This readme says how a sample opens, what each one shows, and what it needs before it runs. You do not need to download these to use them, all samples are already included in the IDE and can be opened from that dialog without any additional files from this repository.
