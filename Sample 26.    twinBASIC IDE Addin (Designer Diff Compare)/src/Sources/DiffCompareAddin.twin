@@ -1,0 +1,250 @@
+[COMCreatable(False)]
+Class DiffCompareAddIn
+    Implements AddIn
+
+    Public WithEvents Host As Host
+    Public WithEvents MenuCompareSplitter As MenuEntry
+    Public WithEvents MenuSelectForCompare As MenuEntry
+    Public WithEvents MenuCompareWithSelected As MenuEntry
+    Public WithEvents MenuCompareWith As MenuEntry
+
+    ' Fixed slots: no additions/removals inside BeforeShow.
+    Public WithEvents CompareSlot0 As MenuEntry
+    Public WithEvents CompareSlot1 As MenuEntry
+    Public WithEvents CompareSlot2 As MenuEntry
+    Public WithEvents CompareSlot3 As MenuEntry
+    Public WithEvents CompareSlot4 As MenuEntry
+    Public WithEvents CompareSlot5 As MenuEntry
+    Public WithEvents CompareSlot6 As MenuEntry
+    Public WithEvents CompareSlot7 As MenuEntry
+    Public WithEvents CompareSlot8 As MenuEntry
+    Public WithEvents CompareSlot9 As MenuEntry
+
+    Private WithEvents PipeTimer As AddinTimer
+    Private mServer As DiffComparePipeServer
+    Private CompareSelectedPath As String
+    Private mSlotLeaf(0 To 9) As String
+    Private mSlotPid(0 To 9) As Long
+    Private mRefreshing As Boolean
+
+    Public Sub New(ByVal IDE As Host)
+        Set Host = IDE
+        
+        Set mServer = New DiffComparePipeServer
+
+        Set MenuCompareSplitter = Host.Menus.ProjectExplorerFileViewContextMenu.AddEntry()    ' adds a splitter
+        MenuCompareSplitter.BeforeShowEvents = True
+        
+        Set MenuSelectForCompare = Host.Menus.ProjectExplorerFileViewContextMenu.AddEntry( _
+            "Select for compare", SelectIconSvg())
+        MenuSelectForCompare.BeforeShowEvents = True
+
+        ' Retain existing same-process comparison command.
+        Set MenuCompareWithSelected = Host.Menus.ProjectExplorerFileViewContextMenu.AddEntry( _
+            "Compare with selected", CompareIconSvg())
+        MenuCompareWithSelected.BeforeShowEvents = True
+
+        ' Always visible. Only the first child's BeforeShow performs discovery.
+        Set MenuCompareWith = Host.Menus.ProjectExplorerFileViewContextMenu.AddEntry( _
+            "Compare With", CompareIconSvg())
+        Set CompareSlot0 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot1 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot2 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot3 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot4 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot5 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot6 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot7 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot8 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        Set CompareSlot9 = MenuCompareWith.Children.AddEntry("{none}", CompareIconSvg())
+        MenuCompareWith.BeforeShowEvents = True
+        
+        CompareSlot0.BeforeShowEvents = True
+        CompareSlot0.Visible = True
+        Dim i As Long
+        For i = 1 To 9
+            Slot(i).Visible = False
+        Next
+
+        Set PipeTimer = New AddinTimer
+        PipeTimer.Interval = 50
+        PipeTimer.Enabled = False
+    End Sub
+
+    Private Property Get AddIn_Name() As String
+        Return "Diff Compare"
+    End Property
+
+    Private Function Slot(ByVal index As Long) As MenuEntry
+        Select Case index
+            Case 0: Return CompareSlot0
+            Case 1: Return CompareSlot1
+            Case 2: Return CompareSlot2
+            Case 3: Return CompareSlot3
+            Case 4: Return CompareSlot4
+            Case 5: Return CompareSlot5
+            Case 6: Return CompareSlot6
+            Case 7: Return CompareSlot7
+            Case 8: Return CompareSlot8
+            Case 9: Return CompareSlot9
+        End Select
+        Return Nothing
+    End Function
+
+    Private Sub PipeTimer_Timer()
+        mServer.Pump
+    End Sub
+    
+    Private Function IsSelectionAFile() As Boolean
+        On Error GoTo IsNotAFile
+        Dim selected = Host.FileSystem.ResolvePath(Host.ProjectExplorer.SelectedItemPath)
+        Return (selected.Type <> Folder)
+    IsNotAFile:
+        Return False
+    End Function
+
+    Private Sub MenuSelectForCompare_BeforeShow()
+        MenuSelectForCompare.Visible = IsSelectionAFile()
+    End Sub
+
+    Private Sub MenuSelectForCompare_Click()
+        On Error GoTo PublishFailure
+        Dim selectedPath As String = Host.ProjectExplorer.SelectedItemPath
+        Dim selected = Host.FileSystem.ResolvePath(selectedPath)
+        If selected.Type = Folder Then Return
+        Dim file As File = selected
+        Dim snapshot As String = file.Text
+        ' On the IDE UI thread: no off-thread Host.FileSystem access.
+        ' Publish a new immutable endpoint before retiring the old one.
+        ' A failed replacement must preserve the previous comparison.
+        Dim replacement As DiffComparePipeServer = New DiffComparePipeServer
+        replacement.Publish selectedPath, snapshot, Host.CurrentProject.Name
+        Dim previous As DiffComparePipeServer = mServer
+        Set mServer = replacement
+        If Not previous Is Nothing Then previous.StopServer
+        CompareSelectedPath = selectedPath
+        PipeTimer.Enabled = True
+        Return
+    PublishFailure:
+        Host.ShowMessageBox("Unable to publish comparison: " & Err.Description, "OK", "DiffCompare")
+    End Sub
+
+    Private Sub MenuCompareWithSelected_BeforeShow()
+        If Len(CompareSelectedPath) = 0 Then
+            MenuCompareWithSelected.Visible = False
+            Return
+        End If
+        MenuCompareWithSelected.Visible = IsSelectionAFile()
+    End Sub
+
+    Private Sub MenuCompareWithSelected_Click()
+        If Len(CompareSelectedPath) = 0 Then Return
+        On Error GoTo CompareFailure
+        Dim localPath As String = Host.ProjectExplorer.SelectedItemPath
+        Dim item = Host.FileSystem.ResolvePath(localPath)
+        If item.Type = Folder Then Return
+        Host.ActiveEditors.Open("", Designer:=New DiffCompareDesigner( _
+            Me, CompareSelectedPath, localPath))
+        Return
+    CompareFailure:
+        Host.ShowMessageBox("Unable to compare: " & Err.Description, "OK", "DiffCompare")
+    End Sub
+    
+    Private Sub MenuCompareSplitter_BeforeShow()
+        MenuCompareSplitter.Visible = IsSelectionAFile()
+    End Sub
+    
+    Private Sub MenuCompareWith_BeforeShow()
+        MenuCompareWith.Visible = IsSelectionAFile()
+    End Sub
+
+    Private Sub CompareSlot0_BeforeShow()
+        RefreshRemoteSlots
+    End Sub
+
+    Private Sub RefreshRemoteSlots()
+        If mRefreshing Then Return
+        mRefreshing = True
+        On Error GoTo RefreshFailed
+        Dim leaves(0 To 9) As String
+        Dim labels(0 To 9) As String
+        Dim pids(0 To 9) As Long
+        Dim count As Long = DCDiscover(DCGetCurrentProcessId(), leaves, labels, pids)
+        Dim i As Long
+        For i = 0 To 9
+            Dim entry As MenuEntry = Slot(i)
+            mSlotLeaf(i) = ""
+            mSlotPid(i) = 0
+            If i < count Then
+                entry.Caption = labels(i)
+                entry.Visible = True
+                mSlotLeaf(i) = leaves(i)
+                mSlotPid(i) = pids(i)
+            ElseIf i = 0 Then
+                entry.Caption = "{none}"
+                entry.Visible = True
+            Else
+                entry.Visible = False
+            End If
+        Next
+        mRefreshing = False
+        Return
+    RefreshFailed:
+        Dim k As Long
+        For k = 0 To 9
+            mSlotLeaf(k) = ""
+            mSlotPid(k) = 0
+        Next
+        CompareSlot0.Caption = "{none}"
+        CompareSlot0.Visible = True
+        Dim j As Long
+        For j = 1 To 9
+            Slot(j).Visible = False
+        Next
+        mRefreshing = False
+    End Sub
+
+    Private Sub ClickRemoteSlot(ByVal index As Long)
+        If Len(mSlotLeaf(index)) = 0 Then Return
+        On Error GoTo CompareFailure
+        Dim remotePath As String
+        Dim remoteText As String
+        Dim remoteProject As String
+        Dim ackSucceeded As Boolean
+        If Not DCReadRemote(mSlotLeaf(index), mSlotPid(index), _
+                remotePath, remoteText, remoteProject, ackSucceeded) Then
+            Host.ShowMessageBox("That comparison source is no longer available.", "OK", "DiffCompare")
+            Return
+        End If
+        On Error GoTo CompareFailure
+        Dim localPath As String = Host.ProjectExplorer.SelectedItemPath
+        Dim localItem = Host.FileSystem.ResolvePath(localPath)
+        If localItem.Type = Folder Then Return
+        ' The snapshot is already complete; ACK failure is diagnostic only.
+        If Not ackSucceeded Then Host.DebugConsole.PrintText _
+            "DiffCompare: remote transfer completed, but the ACK was not received."
+        ' Remote snapshot is LHS. Local file remains RHS.
+        Host.ActiveEditors.Open("", Designer:=New DiffCompareDesigner( _
+            Me, remotePath, localPath, remoteText, True, _
+            mSlotPid(index), remoteProject))
+        Return
+    CompareFailure:
+        Host.ShowMessageBox("Unable to compare: " & Err.Description, "OK", "DiffCompare")
+    End Sub
+
+    Private Sub CompareSlot0_Click(): ClickRemoteSlot 0: End Sub
+    Private Sub CompareSlot1_Click(): ClickRemoteSlot 1: End Sub
+    Private Sub CompareSlot2_Click(): ClickRemoteSlot 2: End Sub
+    Private Sub CompareSlot3_Click(): ClickRemoteSlot 3: End Sub
+    Private Sub CompareSlot4_Click(): ClickRemoteSlot 4: End Sub
+    Private Sub CompareSlot5_Click(): ClickRemoteSlot 5: End Sub
+    Private Sub CompareSlot6_Click(): ClickRemoteSlot 6: End Sub
+    Private Sub CompareSlot7_Click(): ClickRemoteSlot 7: End Sub
+    Private Sub CompareSlot8_Click(): ClickRemoteSlot 8: End Sub
+    Private Sub CompareSlot9_Click(): ClickRemoteSlot 9: End Sub
+
+    Private Sub Class_Terminate()
+        If Not PipeTimer Is Nothing Then PipeTimer.Enabled = False
+        If Not mServer Is Nothing Then mServer.StopServer
+    End Sub
+End Class

@@ -1,0 +1,20 @@
+' ===== Derived: Dog =====
+Private Class Dog
+    Inherits Animal
+
+    Protected _breed As String
+
+    Public Sub New(name As String, dob As Date, breed As String)
+        Animal.New(name, dob)               ' we can explicitly call base constructors from within our constructor
+        _breed = breed
+    End Sub
+
+    Public Property Get Breed() As String
+        Breed = _breed
+    End Property
+
+    ' Override:
+    Protected Overridable Function GetSound() As String Overrides Animal.GetSound
+        GetSound = "woof"
+    End Function
+End Class

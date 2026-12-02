@@ -1,0 +1,12 @@
+Module Main
+    [DllExport]
+    Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
+        Dim tbHostRevision = CLng(Split(Host.CompilerVersion, ".")(2))
+        If tbHostRevision <= 1044 Then
+            ' the host doesn't support any of the features we need, so don't bother trying to use it...
+            Return New UnsupportedHostAddin()
+        End If
+        
+        Return New IcoEditorAddin(Host)
+    End Function
+End Module

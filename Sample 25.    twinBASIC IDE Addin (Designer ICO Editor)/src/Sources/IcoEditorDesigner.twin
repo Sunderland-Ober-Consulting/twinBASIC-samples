@@ -1,0 +1,2883 @@
+#Const DEBUG_LOG = 0
+
+[COMCreatable(False)]
+Class IcoEditorDesigner
+    Implements Designer
+
+    ' No tool is selected until the user explicitly clicks a toolbox item.
+    Private Const TOOL_NONE As Long = -1
+    Private Const TOOL_PENCIL As Long = 0
+    Private Const TOOL_ERASER As Long = 1
+    Private Const TOOL_FILL As Long = 2
+    Private Const TOOL_PICKER As Long = 3
+    Private Const TOOL_LINE As Long = 4
+    Private Const TOOL_RECT As Long = 5
+    Private Const TOOL_ELLIPSE As Long = 6
+    Private Const TOOL_SELECT_RECT As Long = 7
+    Private Const TOOL_REPLACE As Long = 8
+    Private Const TOOL_LASSO As Long = 9
+    Private Const TOOL_FILLED_RECT As Long = 10
+    Private Const TOOL_FILLED_ELLIPSE As Long = 11
+    Private Const TOOL_GRADIENT As Long = 12
+    Private Const DRAG_PAINT As Long = 0
+    Private Const DRAG_SELECT_RECT As Long = 1
+    Private Const DRAG_SELECT_LASSO As Long = 2
+    Private Const DRAG_MOVE As Long = 3
+    Private Const HISTORY_LIMIT As Long = 32
+    ' Zoom button auto-repeat: hold for 450ms, then one step per 250ms.
+    Private Const ZOOM_DWELL_MS As Long = 450
+    Private Const ZOOM_REPEAT_MS As Long = 175
+    Private Const MAX_CANVAS_SIDE As Long = 8192
+    Private Const MAX_ZOOM As Long = 64
+
+    Public DesignerHostSite As DesignerHost
+    Private Addin As IcoEditorAddin
+    Private mPixels() As Long
+    Private mLayer As Long
+    Private mTool As Long
+    Private mZoom As Long
+    ' AddinTimer is provided by the twinBASIC IDE package.  Its Timer
+    ' event runs on the same UI thread as the designer DOM callbacks.
+    Private WithEvents mZoomTimer As AddinTimer
+    Private mZoomHoldDirection As Long      ' -1 for out, +1 for in, 0 inactive
+    Private mZoomHoldRepeated As Boolean
+    Private mZoomSuppressDirection As Long
+    Private mZoomSuppressUntil As LongLong
+    Private mRed As Long
+    Private mGreen As Long
+    Private mBlue As Long
+    Private mAlpha As Long
+    Private mBgRed As Long, mBgGreen As Long, mBgBlue As Long, mBgAlpha As Long
+    Private mEditingBackground As Boolean
+    Private mStrokeColor As Long
+    Private mMouseButton As Long
+    Private mButtonMask As Long
+    Private mDragMode As Long
+    Private mMoveCopy As Boolean
+    Private mMoveDx As Long, mMoveDy As Long
+    ' Selection pixels are deliberately NOT included in ICO file data.
+    Private mSelectionMask() As Byte
+    Private mSelectionCount As Long
+    Private mSelectionKind As Long  ' 1 rectangle, 2 polygon
+    Private mSelectionLayer As Long
+    Private mSelX0 As Long, mSelY0 As Long, mSelX1 As Long, mSelY1 As Long
+    Private mLassoX() As Long, mLassoY() As Long
+    Private mLassoCount As Long
+    Private mLastOverlayTick As LongLong
+    Private mBuilt As Boolean
+    Private mToolboxPopulated As Boolean
+    Private mCanvasDownHandled As Boolean
+    Private mGridEnabled As Boolean
+    ' The grid uses actual DOM lines, never a CSS image or SVG tile.
+    ' Only regenerate the lines when resolution or zoom changes.
+    Private mGridBuiltLayer As Long
+    Private mGridBuiltZoom As Long
+    ' A 256x256 BMP costs ~256KB as a base64 data URI.  Render no more
+    ' than ~20 times/second while dragging, and update previews less often.
+    ' The underlying pixel buffer is always updated for *every* mouse event.
+    Private mBitmapDirty As Boolean
+    Private mLastBitmapTick As LongLong
+    Private mLastPreviewTick As LongLong
+    Private mStatusMessage As String
+    Private mReady As Boolean
+    Private mInvalid As Boolean
+    Private mPushing As Boolean
+    Private mLastWritten() As Byte
+    Private mHasLastWritten As Boolean
+    ' Saved-state snapshot is separate from Undo history.  Importing an ICO
+    ' may normalize it (palette/DIB formats, 64x63 padding) when re-encoded.
+    ' When Undo returns to identical pixels, resend the ORIGINAL file bytes.
+    Private mSavedPixels() As Long
+    Private mSavedIncludedMask As Long
+    Private mSavedRaw() As Byte
+    Private mSavedRawLength As Long
+    Private mHaveSavedState As Boolean
+    Private mDragging As Boolean
+    Private mStrokeChanged As Boolean
+    Private mStartX As Long, mStartY As Long
+    Private mLastX As Long, mLastY As Long
+    ' A gesture is staged in the pixel buffer, but gets ONE history entry
+    ' only when the gesture is committed.  These original pixels also let
+    ' a shape preview be erased/rebuilt without leaving old outlines.
+    Private mStrokeBase() As Long
+    Private mStrokeBaseValid As Boolean
+    ' Client-space anchor permits dragging while over the header/sidebar,
+    ' without depending on offsetX of a different target element.
+    Private mDownClientX As Double, mDownClientY As Double
+    Private mDownOffsetX As Double, mDownOffsetY As Double
+    Private mHaveDragAnchor As Boolean
+
+    Private mCanvas As HtmlElement
+    Private mGrid As HtmlElement
+    Private mGridButton As HtmlElement
+    Private mSelectionOverlay As HtmlElement
+    Private mToolsMenu As HtmlElement
+    Private mFGButton As HtmlElement
+    Private mBGButton As HtmlElement
+    Private mPreviewTiny As HtmlElement
+    Private mPreview24 As HtmlElement
+    Private mPreview48 As HtmlElement
+    Private mPreviewActual As HtmlElement
+    Private mPreviewLarge As HtmlElement
+    Private mPreviewMedium As HtmlElement
+    Private mStatus As HtmlElement
+    Private mColorInput As HtmlElement
+    Private mAlphaInput As HtmlElement
+    Private mAlphaLabel As HtmlElement
+    Private mColorChip As HtmlElement
+    Private mHexInput As HtmlElement
+    ' Sizes found in the ORIGINAL imported file, before interpolation.
+    ' A generated preview is not falsely represented as an original frame.
+    Private mSourceWidth() As Long
+    Private mSourceHeight() As Long
+    Private mWasLoadedFromICO As Boolean
+    ' A generated preview must not be written as a real frame until edited.
+    ' Bit i (0..6) is set only for a loaded or newly created/edited layer.
+    Private mIncludedMask As Long
+    Private mSizes(0 To 6) As HtmlElement
+
+    ' 32-level circular history, storing only the affected resolution for
+    ' normal edits.  New / Copy-to-All snapshot all seven buffers as one action.
+    ' Variants hold dynamic Long() SAFEARRAY snapshots (not 65K fixed slots).
+    Private mUndoFrames(0 To 31) As Variant
+    Private mRedoFrames(0 To 31) As Variant
+    Private mUndoScopes(0 To 31) As Long
+    Private mRedoScopes(0 To 31) As Long
+    ' Inclusion is part of the editable state: undoing the first edit to
+    ' a generated size removes that size from the saved ICO again.
+    Private mUndoMasks(0 To 31) As Long
+    Private mRedoMasks(0 To 31) As Long
+    Private mUndoLoaded(0 To 31) As Boolean
+    Private mRedoLoaded(0 To 31) As Boolean
+    Private mUndoHead As Long, mRedoHead As Long
+    Private mUndoCount As Long, mRedoCount As Long
+
+    Private Declare PtrSafe Function GetTickCount64 Lib "kernel32" () As LongLong
+
+    Private WithEvents ToolPencil As DesignerToolboxItem
+    Private WithEvents ToolEraser As DesignerToolboxItem
+    Private WithEvents ToolFill As DesignerToolboxItem
+    Private WithEvents ToolPicker As DesignerToolboxItem
+    Private WithEvents ToolLine As DesignerToolboxItem
+    Private WithEvents ToolRectangle As DesignerToolboxItem
+    Private WithEvents ToolEllipse As DesignerToolboxItem
+    Private WithEvents ToolSelection As DesignerToolboxItem
+    Private WithEvents ToolReplace As DesignerToolboxItem
+    Private WithEvents ToolLasso As DesignerToolboxItem
+    Private WithEvents ToolFilledRectangle As DesignerToolboxItem
+    Private WithEvents ToolFilledEllipse As DesignerToolboxItem
+    Private WithEvents ToolGradient As DesignerToolboxItem
+
+    Public Sub New(ByVal Addin As IcoEditorAddin)
+        Set Me.Addin = Addin
+        mLayer = 2             ' 32x32
+        mTool = TOOL_NONE
+        mRed = 65: mGreen = 158: mBlue = 255: mAlpha = 255
+        mBgRed = 255: mBgGreen = 255: mBgBlue = 255: mBgAlpha = 255
+        mSelectionLayer = -1
+        mZoom = 12
+        mGridEnabled = True
+        mGridBuiltLayer = -1
+        mGridBuiltZoom = -1
+        mBitmapDirty = True
+        mStatusMessage = "Ready"
+        ReDim mPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
+        ReDim mSourceWidth(0 To ICON_LAYERS - 1)
+        ReDim mSourceHeight(0 To ICON_LAYERS - 1)
+    End Sub
+    
+    Private Sub Designer_OnAttached(ByVal DesignerHost As DesignerHost)
+        Set DesignerHostSite = DesignerHost
+        BuildUI
+        If mBuilt Then
+            If mReady Then RefreshDisplay
+            PopulateToolbox
+        End If
+    End Sub
+
+    Private Sub Designer_OnActivated()
+        Trace "OnActivated: built=" & mBuilt & ", ready=" & mReady
+    End Sub
+
+    Private Sub Designer_OnDeactivated()
+        CancelZoomHold
+        ' Do not clear the toolbox here: the IDE chooses the active designer.
+        ' Finish a gesture if focus changed while the mouse was down.
+        If mDragging Then EndStroke
+    End Sub
+
+    Private Sub Designer_OnContentEdited(ByVal value As String)
+        ' DOM events are handled by callbacks, not HTML text serialization.
+    End Sub
+
+    Private Sub Designer_OnFileDataChanged(ByRef byteData() As Byte)
+        CancelZoomHold
+        Trace "OnFileDataChanged: " & ByteArrayLength(byteData) & " bytes, built=" & mBuilt
+        If mPushing Then Exit Sub
+        ' A compiler/IDE re-sync can deliver data already sent by us.  Keep
+        ' history intact, but re-create a missing Shadow DOM when necessary.
+        If mHasLastWritten Then
+            If BytesIdentical(byteData, mLastWritten) Then
+                ' Do not reset history for the echo of our own SetFileData.
+                ' But recover the UI if the host has disposed its DOM.
+                Exit Sub
+            End If
+            mHasLastWritten = False
+        End If
+
+        ' The blueprint constructs the UI in OnFileDataChanged.  Always do
+        ' the same on a host-driven reload, even if the compiler's previous
+        ' HtmlElement references appeared to be valid.
+        ReDim mPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
+        ReDim mSourceWidth(0 To ICON_LAYERS - 1)
+        ReDim mSourceHeight(0 To ICON_LAYERS - 1)
+        mWasLoadedFromICO = False
+        mIncludedMask = 0
+        ' An externally opened icon starts at its largest included size.
+        ' Empty/new documents retain the normal 32x32 initial resolution.
+        mLayer = 2
+        mReady = True
+        mInvalid = False
+        ResetHistory
+        mDragging = False
+        mStrokeBaseValid = False
+        ClearSelection
+        mBitmapDirty = True
+
+        Dim fileLength As Long
+        On Error Resume Next
+        fileLength = UBound(byteData) + 1
+        Err.Clear
+        On Error GoTo 0
+        If fileLength = 0 Then
+            ' An empty new document needs one valid blank ICO frame, so Undo
+            ' of its first stroke can still serialize a valid ICO container.
+            mIncludedMask = LayerBit(mLayer)
+        Else
+            If DecodeIco(byteData, mPixels, mSourceWidth, mSourceHeight) Then
+                mWasLoadedFromICO = True
+                Dim loadedLayer As Long
+                ' The scan runs smallest to largest, so the final present
+                ' index is the highest actual resolution in the ICO file.
+                For loadedLayer = 0 To ICON_LAYERS - 1
+                    If mSourceWidth(loadedLayer) > 0 Then
+                        mIncludedMask = mIncludedMask Or LayerBit(loadedLayer)
+                        mLayer = loadedLayer
+                    End If
+                Next
+            Else
+                mInvalid = True
+            End If
+        End If
+
+        ' Preserve exact imported bytes for an Undo back to the saved image.
+        CaptureSavedPixels
+        SetSavedRawData byteData, fileLength
+        SetDefaultZoomForLayer mLayer
+        ' Content is loaded; now paint into the freshly built DOM.  Refresh
+        ' before Toolbox work so a toolbox failure cannot leave a blank view.
+        Trace "OnFileDataChanged: rendering layer " & IconSize(mLayer)
+        RefreshDisplay
+        Trace "OnFileDataChanged: bitmap and controls refreshed"
+        PopulateToolbox
+        Trace "OnFileDataChanged: complete; built=" & mBuilt & ", layer=" & IconSize(mLayer)
+        If mInvalid Then
+            SetStatus "Unsupported/corrupt ICO: click New icon to replace it."
+        ElseIf fileLength = 0 Then
+            SetStatus "New blank icon: selected resolution is included; drawing updates it."
+        ElseIf SourceHasNonSquareFrame() Then
+            SetStatus "Imported non-square frame; missing sizes are previews only. Save keeps included resolutions."
+        Else
+            SetStatus "Imported ICO. Only ticked resolutions are saved; editing a preview adds its size."
+        End If
+    End Sub
+
+    Private Sub Designer_OnSaveCompleted()
+        ' Saving establishes a NEW clean baseline. Do not use Undo count:
+        ' the user may save halfway through the undo history.
+        If mReady And Not mInvalid Then
+            CaptureSavedPixels
+            If mHasLastWritten Then
+                SetSavedRawData mLastWritten, ByteArrayLength(mLastWritten)
+            End If
+        End If
+        If mBuilt Then SetStatus "Saved to the project document."
+    End Sub
+
+    Private Sub Designer_OnClosing()
+        CancelZoomHold
+        If mDragging Then EndStroke
+    End Sub
+
+    Private Sub Designer_OnClosed()
+        CancelZoomHold
+        Set mZoomTimer = Nothing
+        mToolboxPopulated = False
+        mBuilt = False
+    End Sub
+
+    ' Seven individual, background-transparent toolbox pictograms.
+    ' A single clean silhouette (no halo/double-stroke) keeps details legible
+    ' at the Toolbox icon size and on the dark twinBASIC theme.
+
+
+    Private Sub PopulateToolbox()
+        If mToolboxPopulated Then Exit Sub
+        On Error GoTo ToolboxFailed
+        With DesignerHostSite.Toolbox
+            .Clear
+            Set ToolPencil = .AddItem("Pencil", IcoToolboxIconCss(TOOL_PENCIL))
+            Set ToolEraser = .AddItem("Eraser", IcoToolboxIconCss(TOOL_ERASER))
+            Set ToolFill = .AddItem("Flood fill", IcoToolboxIconCss(TOOL_FILL))
+            Set ToolPicker = .AddItem("Eyedropper", IcoToolboxIconCss(TOOL_PICKER))
+            Set ToolLine = .AddItem("Line", IcoToolboxIconCss(TOOL_LINE))
+            Set ToolRectangle = .AddItem("Rectangle", IcoToolboxIconCss(TOOL_RECT))
+            Set ToolEllipse = .AddItem("Ellipse", IcoToolboxIconCss(TOOL_ELLIPSE))
+            Set ToolSelection = .AddItem("Selection / move", IcoToolboxIconCss(TOOL_SELECT_RECT))
+            Set ToolReplace = .AddItem("Replace colour", IcoToolboxIconCss(TOOL_REPLACE))
+            Set ToolLasso = .AddItem("Lasso selection", IcoToolboxIconCss(TOOL_LASSO))
+            Set ToolFilledRectangle = .AddItem("Filled rectangle", IcoToolboxIconCss(TOOL_FILLED_RECT))
+            Set ToolFilledEllipse = .AddItem("Filled ellipse", IcoToolboxIconCss(TOOL_FILLED_ELLIPSE))
+            Set ToolGradient = .AddItem("Linear gradient", IcoToolboxIconCss(TOOL_GRADIENT))
+        End With
+        mToolboxPopulated = True
+        Exit Sub
+ToolboxFailed:
+        Trace "PopulateToolbox FAILED: " & Err.Number & " - " & Err.Description
+    End Sub
+
+    Private Sub ToolPencil_OnClick(): SelectTool TOOL_PENCIL: End Sub
+    Private Sub ToolEraser_OnClick(): SelectTool TOOL_ERASER: End Sub
+    Private Sub ToolFill_OnClick(): SelectTool TOOL_FILL: End Sub
+    Private Sub ToolPicker_OnClick(): SelectTool TOOL_PICKER: End Sub
+    Private Sub ToolLine_OnClick(): SelectTool TOOL_LINE: End Sub
+    Private Sub ToolRectangle_OnClick(): SelectTool TOOL_RECT: End Sub
+    Private Sub ToolEllipse_OnClick(): SelectTool TOOL_ELLIPSE:End Sub
+    Private Sub ToolSelection_OnClick(): SelectTool TOOL_SELECT_RECT: End Sub
+    Private Sub ToolReplace_OnClick(): SelectTool TOOL_REPLACE: End Sub
+    Private Sub ToolLasso_OnClick(): SelectTool TOOL_LASSO: End Sub
+    Private Sub ToolFilledRectangle_OnClick(): SelectTool TOOL_FILLED_RECT: End Sub
+    Private Sub ToolFilledEllipse_OnClick(): SelectTool TOOL_FILLED_ELLIPSE: End Sub
+    Private Sub ToolGradient_OnClick(): SelectTool TOOL_GRADIENT: End Sub
+
+    Private Function ToolName(ByVal t As Long) As String
+        Select Case t
+            Case TOOL_NONE: Return "None"
+            Case TOOL_PENCIL: Return "Pencil"
+            Case TOOL_ERASER: Return "Eraser"
+            Case TOOL_FILL: Return "Flood fill"
+            Case TOOL_PICKER: Return "Eyedropper"
+            Case TOOL_LINE: Return "Line"
+            Case TOOL_RECT: Return "Rectangle"
+            Case TOOL_ELLIPSE: Return "Ellipse"
+            Case TOOL_SELECT_RECT: Return "Select / Move"
+            Case TOOL_REPLACE: Return "Replace colour"
+            Case TOOL_LASSO: Return "Lasso"
+            Case TOOL_FILLED_RECT: Return "Filled rectangle"
+            Case TOOL_FILLED_ELLIPSE: Return "Filled ellipse"
+            Case TOOL_GRADIENT: Return "Gradient"
+        End Select
+        Return "None"
+    End Function
+
+    ' The toolbox starts with nothing selected, so the bitmap should not
+    ' suggest that it is ready for painting until a tool is chosen.
+    Private Sub UpdateCanvasCursor()
+        If mCanvas Is Nothing Then Exit Sub
+        If mTool = TOOL_NONE Then
+            mCanvas.Properties.style.cursor = "default"
+        Else
+            mCanvas.Properties.style.cursor = "crosshair"
+        End If
+    End Sub
+
+    Private Sub SelectTool(ByVal t As Long)
+        If mDragging Then EndStroke
+        mTool = t
+        UpdateCanvasCursor
+        If t = TOOL_SELECT_RECT Or t = TOOL_LASSO Then
+            SetStatus "Drag to select. Drag inside selection to move; Ctrl+drag to copy."
+        ElseIf t = TOOL_GRADIENT Then
+            SetStatus "Drag from foreground to background to apply a linear gradient."
+        Else
+            SetStatus ToolName(t) & " selected."
+        End If
+        Trace "selected tool " & ToolName(t)
+    End Sub
+
+    Private Sub AddButton(ByVal parent As HtmlElement, ByVal id As String, _
+                          ByVal caption As String, ByVal callback As LongPtr)
+        With parent.ChildDomElements.Add(id, "button")
+            .Properties.innerText = caption
+            .Properties.type = "button"
+            .AddEventListener("click", callback)
+        End With
+    End Sub
+
+    ' Header buttons use embedded SVG data URIs
+    ' The title is retained as a tooltip; the button has no text content.
+    Private Function HeaderIcon(ByVal iconId As String) As String
+        Dim strokes As String
+        Dim svg As String
+        Dim raw() As Byte
+        Select Case iconId
+            Case "undo"
+                strokes = "<path d='M9 5L4 10L9 15'/>" & _
+                          "<path d='M4 10H14C18 10 20 12 20 15C20 18 18 19 14 19H12'/>"
+            Case "redo"
+                strokes = "<path d='M15 5L20 10L15 15'/>" & _
+                          "<path d='M20 10H10C6 10 4 12 4 15C4 18 6 19 10 19H12'/>"
+            Case "zoom-out"
+                strokes = "<circle cx='10.5' cy='10.5' r='6.5'/>" & _
+                          "<path d='M15.3 15.3L21.5 21.5M7.5 10.5H13.5'/>"
+            Case "zoom-in"
+                strokes = "<circle cx='10.5' cy='10.5' r='6.5'/>" & _
+                          "<path d='M15.3 15.3L21.5 21.5M7.5 10.5H13.5M10.5 7.5V13.5'/>"
+        End Select
+        svg = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>" & _
+              "<g fill='none' stroke='#edf2fb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" & _
+              strokes & "</g></svg>"
+        raw = StrConv(svg, vbFromUnicode)
+        Return "url('data:image/svg+xml;base64," & ToBase64(raw) & "')"
+    End Function
+
+    Private Sub AddIconButton(ByVal parent As HtmlElement, ByVal id As String, _
+                              ByVal label As String, ByVal iconId As String, _
+                              ByVal callback As LongPtr)
+        With parent.ChildDomElements.Add(id, "button")
+            .Properties.type = "button"
+            .Properties.className = "ico-icon-button"
+            .Properties.title = label
+            ' The button glyph is painted by its CSS ::before mask using
+            ' currentColor, so it follows light/dark host colours automatically.
+            .AddEventListener("click", callback)
+        End With
+    End Sub
+
+    Private Function ByteArrayLength(ByRef data() As Byte) As Long
+        On Error GoTo NoBytes
+        Return UBound(data) - LBound(data) + 1
+NoBytes:
+        Return 0
+    End Function
+
+    Private Function BytesIdentical(ByRef a() As Byte, ByRef b() As Byte) As Boolean
+        Dim length As Long, i As Long
+        length = ByteArrayLength(a)
+        If length <> ByteArrayLength(b) Then Exit Function
+        For i = 0 To length - 1
+            If a(i) <> b(i) Then Exit Function
+        Next
+        Return True
+    End Function
+
+    Private Sub SetSavedRawData(ByRef data() As Byte, ByVal length As Long)
+        Dim i As Long
+        Erase mSavedRaw
+        mSavedRawLength = length
+        If length > 0 Then
+            ReDim mSavedRaw(0 To length - 1)
+            For i = 0 To length - 1
+                mSavedRaw(i) = data(i)
+            Next
+        End If
+    End Sub
+
+    Private Sub CaptureSavedPixels()
+        Dim i As Long
+        ReDim mSavedPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
+        For i = 0 To UBound(mSavedPixels)
+            mSavedPixels(i) = mPixels(i)
+        Next
+        mSavedIncludedMask = mIncludedMask
+        mHaveSavedState = True
+    End Sub
+
+    Private Function IsAtSavedPixels() As Boolean
+        If Not mHaveSavedState Then Exit Function
+        If mIncludedMask <> mSavedIncludedMask Then Exit Function
+        Dim layer As Long, p As Long, count As Long, base As Long
+        For layer = 0 To ICON_LAYERS - 1
+            If (mIncludedMask And LayerBit(layer)) <> 0 Then
+                base = layer * ICON_SLOT
+                count = IconSize(layer) * IconSize(layer)
+                For p = 0 To count - 1
+                    If mPixels(base + p) <> mSavedPixels(base + p) Then Exit Function
+                Next
+            End If
+        Next
+        Return True
+    End Function
+
+    Private Sub BuildUI()
+        CancelZoomHold
+        On Error GoTo BuildUiFailed
+        Dim stage As String
+        stage = "resetting root DOM"
+        mBuilt = False
+        Trace "BuildUI: " & stage
+        ' Use the exact RootDomElement path in the original blueprint.
+        ' Do NOT look up old elements or call Remove on an HtmlElement proxy
+        ' from a previous compiler instance.  The host owns a dedicated
+        ' designer root, whose children can be replaced in one operation.
+        DesignerHostSite.RootDomElement.Properties.innerHTML = ""
+        Set mCanvas = Nothing
+        Set mGrid = Nothing
+        mGridBuiltLayer = -1
+        mGridBuiltZoom = -1
+        Set mSelectionOverlay = Nothing
+        Set mStatus = Nothing
+        Set mColorInput = Nothing
+        Set mHexInput = Nothing
+        Set mAlphaInput = Nothing
+        Set mAlphaLabel = Nothing
+        Set mColorChip = Nothing
+        Set mFGButton = Nothing
+        Set mBGButton = Nothing
+        Set mPreviewTiny = Nothing
+        Set mPreview24 = Nothing
+        Set mPreview48 = Nothing
+        Set mPreviewActual = Nothing
+        Set mPreviewMedium = Nothing
+        Set mPreviewLarge = Nothing
+        Set mGridButton = Nothing
+        Set mToolsMenu = Nothing
+        Dim css As String
+        ' The host injects --themeAddin* into the Shadow DOM host.  Do NOT
+        ' redeclare those variables on #ico-root: doing so would override the
+        ' inherited values, preventing theme changes from taking effect.
+        ' var() fallbacks preserve our current Blue-style appearance when the
+        ' host has not yet provided a value (or runs an older twinBASIC build).
+        css = "#ico-root{height:100%;width:100%;display:flex;flex-direction:column;background:var(--themeAddinBackColor,#1d2331);color:var(--themeAddinForeColor,#e8eefb);box-sizing:border-box;font:13px 'Segoe UI',Arial,sans-serif;overflow:hidden;}" & _
+              "#ico-header{min-height:50px;display:flex;align-items:center;gap:12px;padding:5px 12px;border-bottom:1px solid var(--themeAddinBorderColor,#364257);background:var(--themeAddinPanelBackColor,#252f42);box-sizing:border-box;flex:none;}" & _
+              "#ico-heading{font-size:17px;font-weight:600;letter-spacing:.2px;white-space:nowrap;flex:none;}" & _
+              "#ico-header-controls{min-width:0;flex:1;display:flex;justify-content:flex-end;align-items:center;gap:5px;white-space:nowrap;overflow-x:auto;}" & _
+              "#ico-root #ico-header-controls button{height:32px;min-height:32px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;padding:0 10px;font-size:12px;line-height:1;vertical-align:middle;flex:none;}" & _
+              "#ico-root #ico-header-controls button.ico-icon-button{width:32px;min-width:32px;padding:0;}" & _
+              "#ico-root #ico-header-controls button.ico-icon-button::before{content:'';display:block;width:20px;height:20px;background:currentColor;flex:none;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;-webkit-mask-size:contain;mask-size:contain;}" & _
+              "#ico-root button{background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;padding:7px 10px;cursor:pointer;font:inherit;}" & _
+              "#ico-root button:not(.ico-swatch):hover{border-color:var(--themeAddinAccentBackColor,#48607e);filter:brightness(1.08);}" & _
+              "#ico-root button.ico-swatch:hover{outline:2px solid var(--themeAddinAccentBackColor,#207ac8);outline-offset:1px;}" & _
+              "#ico-root button:focus-visible,#ico-root input:focus-visible{outline:2px solid var(--themeAddinAccentBackColor,#207ac8);outline-offset:1px;}" & _
+              "#ico-main{display:flex;min-height:0;flex:1;overflow:hidden;gap:0;}" & _
+              "#ico-left{flex:1;min-width:0;display:flex;flex-direction:column;padding:0;gap:0;box-sizing:border-box;}" & _
+              "#ico-right{width:288px;min-width:236px;flex:0 0 288px;overflow-y:auto;overflow-x:hidden;border-left:1px solid var(--themeAddinBorderColor,#39455a);padding:14px;box-sizing:border-box;background:var(--themeAddinPanelBackColor,#242d3c);display:flex;flex-direction:column;gap:14px;}" & _
+              "#ico-right>div{min-width:0;max-width:100%;box-sizing:border-box;}" & _
+              "#ico-canvas-wrap{flex:1;min-height:0;overflow:auto;background:var(--themeAddinBackColor,#171d28);display:flex;align-items:flex-start;justify-content:flex-start;padding:18px;box-sizing:border-box;}" & _
+              "#ico-canvas{display:block;position:relative;image-rendering:pixelated;cursor:default;max-width:none;max-height:none;user-select:none;-webkit-user-drag:none;flex:none;box-shadow:0 4px 10px #0008;touch-action:none;background-position:0 0;background-repeat:no-repeat;}" & _
+              "#ico-pixel-grid{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden;box-sizing:border-box;}" & _
+              "#ico-pixel-grid>svg{display:block;pointer-events:none;overflow:hidden;}" & _
+              "#ico-canvas:focus,#ico-canvas:focus-visible{outline:none!important;}" & _
+              "#ico-selection-overlay{position:absolute;pointer-events:none;z-index:2;box-sizing:border-box;display:none;will-change:transform;}" & _
+              "#ico-selection-overlay.ico-selection-rect::before{content:'';position:absolute;inset:0;box-sizing:border-box;pointer-events:none;" & _
+              "background-image:repeating-linear-gradient(90deg,#fff 0px,#fff 6px,#0a1220 6px,#0a1220 12px),repeating-linear-gradient(0deg,#fff 0px,#fff 6px,#0a1220 6px,#0a1220 12px),repeating-linear-gradient(90deg,#fff 0px,#fff 6px,#0a1220 6px,#0a1220 12px),repeating-linear-gradient(0deg,#fff 0px,#fff 6px,#0a1220 6px,#0a1220 12px);" & _
+              "background-position:0px 0px,100% 0px,0px 100%,0px 0px;background-size:12px 2px,2px 12px,12px 2px,2px 12px;background-repeat:repeat-x,repeat-y,repeat-x,repeat-y;animation:ico-selection-march .7s linear infinite;}" & _
+              "@keyframes ico-selection-march{from{background-position:0px 0px,100% 0px,0px 100%,0px 0px;}to{background-position:12px 0px,100% 12px,-12px 100%,0px -12px;}}" & _
+              "@media(prefers-reduced-motion:reduce){#ico-selection-overlay.ico-selection-rect::before{animation:none;}}" & _
+              "#ico-root #ico-tools-menu{height:32px;min-height:32px;max-width:116px;flex:none;box-sizing:border-box;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;padding:0 5px;font:inherit;font-size:12px;cursor:pointer;}" & _
+              "#ico-root #ico-tools-menu option,#ico-root #ico-tools-menu optgroup{background:var(--themeAddinPanelBackColor,#252f42);color:var(--themeAddinForeColor,#edf2fb);}" & _
+              "#ico-root #ico-tools-menu option[value='']{display:none!important;}" & _
+              "#ico-root #ico-header-controls select:focus-visible{outline:2px solid var(--themeAddinAccentBackColor,#207ac8);}" & _
+              "#ico-root button.ico-grid-active{background:var(--themeAddinAccentBackColor,#207ac8);border-color:var(--themeAddinAccentBackColor,#68c1ff);color:var(--themeAddinAccentForeColor,#ffffff);}" & _
+              "#ico-size-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;min-width:0;}" & _
+              "#ico-root button.ico-size{font-size:11px;padding:8px 1px;min-width:0;white-space:nowrap;}" & _
+              "#ico-root button.ico-size.selected{background:var(--themeAddinAccentBackColor,#207ac8);border-color:var(--themeAddinAccentBackColor,#68c1ff);color:var(--themeAddinAccentForeColor,#ffffff);}" & _
+              "#ico-root button.ico-size.ico-size-missing{border-style:dashed;color:var(--themeAddinSecondaryForeColor,#b5c1d0);}" & _
+              "#ico-root button.ico-size.ico-size-original{border-style:solid;}" & _
+              "#ico-root button.ico-size.ico-size-missing.selected{color:var(--themeAddinAccentForeColor,#ffffff);}" & _
+              "#ico-preview-wrap{border:1px solid var(--themeAddinBorderColor,#435069);border-radius:6px;background:var(--themeAddinBackColor,#1d2533);padding:12px;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0;max-width:100%;}" & _
+              "#ico-preview-row{display:flex;align-items:flex-end;justify-content:center;gap:9px;width:100%;min-width:0;flex-wrap:nowrap;}" & _
+              "#ico-preview-tiny,#ico-preview-24,#ico-preview-actual,#ico-preview-48,#ico-preview-medium,#ico-preview-large{image-rendering:pixelated;object-fit:contain;max-width:100%;flex:none;}" & _
+              "#ico-preview-tiny{width:16px;height:16px;}#ico-preview-24{width:24px;height:24px;}#ico-preview-actual{width:32px;height:32px;}#ico-preview-48{width:48px;height:48px;}#ico-preview-medium{width:64px;height:64px;}#ico-preview-large{width:128px;height:128px;}" & _
+              "#ico-palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;}" & _
+              "#ico-root button.ico-swatch{height:28px;border:1px solid var(--themeAddinBorderColor,#8795a8);padding:0;border-radius:4px;}" & _
+              "#ico-root button.ico-swatch-transparent{background-color:transparent;background-image:linear-gradient(45deg,#c2c9d3 25%,transparent 25%),linear-gradient(-45deg,#c2c9d3 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#c2c9d3 75%),linear-gradient(-45deg,transparent 75%,#c2c9d3 75%);background-size:12px 12px;background-position:0 0,0 6px,6px -6px,-6px 0;}" & _
+              "#ico-color-row{display:flex;align-items:center;gap:5px;min-width:0;}#ico-color{width:38px;height:32px;padding:2px;border:1px solid var(--themeAddinBorderColor,#52627d);border-radius:5px;background:var(--themeAddinControlBackColor,#ffffff);flex:none;}" & _
+              "#ico-root button.ico-colour-choice{width:31px;height:31px;min-width:31px;padding:0;border:1px solid var(--themeAddinBorderColor,#617189);font-size:10px;font-weight:700;color:white;text-shadow:0 1px 2px #000,0 0 2px #000;box-sizing:border-box;}" & _
+              "#ico-root button.ico-colour-choice.ico-colour-active{border:3px solid var(--themeAddinAccentBackColor,#53B4FD);box-shadow:0 0 0 1px var(--themeAddinForeColor,#fff);}" & _
+              "#ico-color-chip{flex:1;height:28px;min-width:12px;border:1px solid var(--themeAddinBorderColor,#617189);border-radius:4px;}" & _
+              "#ico-hex-info{font:12px Consolas,monospace;color:var(--themeAddinForeColor,#dfe8f8);width:78px;min-width:78px;height:30px;box-sizing:border-box;white-space:nowrap;background:var(--themeAddinControlBackColor,#182333);border:1px solid var(--themeAddinBorderColor,#4b5c76);border-radius:4px;padding:4px 4px;flex:none;text-transform:uppercase;}" & _
+              "#ico-alpha-row{display:flex;align-items:center;gap:9px;min-width:0;width:100%;}" & _
+              "#ico-alpha-label{font-size:12px;white-space:nowrap;flex:none;color:var(--themeAddinForeColor,#dfe8f8);}" & _
+              "#ico-alpha{min-width:0;flex:1;width:auto;accent-color:var(--themeAddinAccentBackColor,#46a2ee);}" & _
+              "#ico-footer{min-height:29px;padding:7px 12px;box-sizing:border-box;background:var(--themeAddinPanelBackColor,#202a3b);border-top:1px solid var(--themeAddinBorderColor,#364257);color:var(--themeAddinSecondaryForeColor,#aec4d9);font-size:12px;white-space:nowrap;overflow-x:auto;}" & _
+              "#ico-right,#ico-canvas-wrap,#ico-footer,#ico-header-controls{scrollbar-color:var(--themeAddinBorderColor,#39455a) var(--themeAddinPanelBackColor,#242d3c);}"
+        ' CSS masks let the Undo/Redo/Zoom SVG glyphs inherit foreground colour.
+        ' A data-URI SVG used as background-image cannot inherit CSS currentColor
+        ' across its image-document boundary (and was invisible on White theme).
+        css = css & "#ico-undo::before{-webkit-mask-image:" & HeaderIcon("undo") & ";mask-image:" & HeaderIcon("undo") & ";}" & _
+                    "#ico-redo::before{-webkit-mask-image:" & HeaderIcon("redo") & ";mask-image:" & HeaderIcon("redo") & ";}" & _
+                    "#ico-zoom-out::before{-webkit-mask-image:" & HeaderIcon("zoom-out") & ";mask-image:" & HeaderIcon("zoom-out") & ";}" & _
+                    "#ico-zoom-in::before{-webkit-mask-image:" & HeaderIcon("zoom-in") & ";mask-image:" & HeaderIcon("zoom-in") & ";}"
+        stage = "applying CSS"
+        DesignerHostSite.ApplyCss css
+        stage = "creating ico-root"
+
+        Dim root As HtmlElement
+        Dim header As HtmlElement
+        Dim controls As HtmlElement
+        Dim workspace As HtmlElement
+        Dim left As HtmlElement
+        Dim right As HtmlElement
+        Dim holder As HtmlElement
+        Dim preview As HtmlElement
+        Dim previewRow As HtmlElement
+        Dim palette As HtmlElement
+        Dim row As HtmlElement
+        Dim i As Long
+        With DesignerHostSite.RootDomElement
+            Set root = .ChildDomElements.Add("ico-root", "div")
+        End With
+        Trace "BuildUI: ico-root created"
+        stage = "creating controls and attaching listeners"
+        With root
+            ' Keyboard events bubble here from the focusable canvas.  Never
+            ' interpret Delete while a colour field or dropdown has focus.
+            .Properties.tabIndex = 0
+            .AddEventListener("keydown", AddressOf DesignerKeyDown)
+            ' Listen on the full designer so pointer motion and release keep
+            ' arriving after the pointer leaves the bitmap surface.
+            .AddEventListener("mousemove", AddressOf DesignerMouseMove)
+            .AddEventListener("mouseup", AddressOf DesignerMouseUp)
+            ' Release over any designer area stops a held zoom button.
+            .AddEventListener("mouseup", AddressOf ZoomButtonReleased)
+            Set header = .ChildDomElements.Add("ico-header", "div")
+            Set workspace = .ChildDomElements.Add("ico-main", "div")
+            With .ChildDomElements.Add("ico-footer", "div")
+                Set mStatus = .ChildDomElements.Add("ico-status", "span")
+            End With
+        End With
+
+        With header.ChildDomElements.Add("ico-heading", "div")
+            .Properties.innerText = "ICO Designer"
+        End With
+        Set controls = header.ChildDomElements.Add("ico-header-controls", "div")
+        AddButton controls, "ico-new", "New", AddressOf NewClick
+        AddButton controls, "ico-clear", "Clear", AddressOf ClearClick
+        Set mToolsMenu = controls.ChildDomElements.Add("ico-tools-menu", "select")
+        With mToolsMenu
+            .Properties.title = "Image operations and selection actions"
+            .AddEventListener("change", AddressOf ToolsMenuChanged)
+        End With
+        BuildToolsMenu
+        AddIconButton controls, "ico-undo", "Undo", "undo", AddressOf UndoClick
+        AddIconButton controls, "ico-redo", "Redo", "redo", AddressOf RedoClick
+        AddIconButton controls, "ico-zoom-out", "Zoom out", "zoom-out", AddressOf ZoomOutClick
+        AddIconButton controls, "ico-zoom-in", "Zoom in", "zoom-in", AddressOf ZoomInClick
+        ' Mousedown applies the first step immediately, then starts the dwell
+        ' timer.  Click still supports keyboard activation; mouse release
+        ' clicks are suppressed because mousedown already applied that step.
+        With controls.ChildDomElements.Item("ico-zoom-out")
+            .AddEventListener("mousedown", AddressOf ZoomOutDown)
+            .AddEventListener("mouseleave", AddressOf ZoomOutLostCapture)
+            .AddEventListener("blur", AddressOf ZoomOutLostCapture)
+        End With
+        With controls.ChildDomElements.Item("ico-zoom-in")
+            .AddEventListener("mousedown", AddressOf ZoomInDown)
+            .AddEventListener("mouseleave", AddressOf ZoomInLostCapture)
+            .AddEventListener("blur", AddressOf ZoomInLostCapture)
+        End With
+        Set mGridButton = controls.ChildDomElements.Add("ico-grid-toggle", "button")
+        With mGridButton
+            .Properties.type = "button"
+            .AddEventListener("click", AddressOf ToggleGridClick)
+        End With
+
+        Set left = workspace.ChildDomElements.Add("ico-left", "div")
+        Set right = workspace.ChildDomElements.Add("ico-right", "div")
+        With left
+            Set holder = .ChildDomElements.Add("ico-canvas-wrap", "div")
+            Set mCanvas = holder.ChildDomElements.Add("ico-canvas", "div")
+            Set mGrid = mCanvas.ChildDomElements.Add("ico-pixel-grid", "div")
+            Set mSelectionOverlay = mCanvas.ChildDomElements.Add("ico-selection-overlay", "div")
+            With mCanvas
+                ' A non-focusable div never receives keyboard events.  With
+                ' tabIndex=0, clicking the pixel surface gives it DOM focus.
+                .Properties.tabIndex = 0
+                .AddEventListener("click", AddressOf CanvasClick)
+                .AddEventListener("mousedown", AddressOf CanvasDown)
+                ' Canvas listeners cover hosts that stop bubbling; ico-root
+                ' additionally handles moves and release outside the bitmap.
+                .AddEventListener("mousemove", AddressOf DesignerMouseMove)
+                .AddEventListener("mouseup", AddressOf DesignerMouseUp)
+            End With
+        End With
+
+        With right
+            Set row = .ChildDomElements.Add("ico-size-list", "div")
+            For i = 0 To 6
+                Set mSizes(i) = row.ChildDomElements.Add("ico-size-" & i, "button")
+                With mSizes(i)
+                    .Properties.type = "button"
+                    .Properties.className = "ico-size"
+                    .Properties.innerText = IconSize(i) & "×" & IconSize(i)
+                    Select Case i
+                        Case 0: .AddEventListener("click", AddressOf Size0Click)
+                        Case 1: .AddEventListener("click", AddressOf Size1Click)
+                        Case 2: .AddEventListener("click", AddressOf Size2Click)
+                        Case 3: .AddEventListener("click", AddressOf Size3Click)
+                        Case 4: .AddEventListener("click", AddressOf Size4Click)
+                        Case 5: .AddEventListener("click", AddressOf Size5Click)
+                        Case 6: .AddEventListener("click", AddressOf Size6Click)
+                    End Select
+                End With
+            Next
+            Set preview = .ChildDomElements.Add("ico-preview-wrap", "div")
+            With preview
+                Set mPreviewLarge = .ChildDomElements.Add("ico-preview-large", "img")
+                Set previewRow = .ChildDomElements.Add("ico-preview-row", "div")
+                Set mPreviewTiny = previewRow.ChildDomElements.Add("ico-preview-tiny", "img")
+                Set mPreview24 = previewRow.ChildDomElements.Add("ico-preview-24", "img")
+                Set mPreviewActual = previewRow.ChildDomElements.Add("ico-preview-actual", "img")
+                Set mPreview48 = previewRow.ChildDomElements.Add("ico-preview-48", "img")
+                Set mPreviewMedium = previewRow.ChildDomElements.Add("ico-preview-medium", "img")
+                With .ChildDomElements.Add("ico-preview-caption", "div")
+                    .Properties.innerText = "16 / 24 / 32 / 48 / 64 / 128px previews"
+                    .Properties.style.color = "var(--themeAddinSecondaryForeColor,#9fb0c5)"
+                    .Properties.style.fontSize = "11px"
+                End With
+            End With
+            Set palette = .ChildDomElements.Add("ico-palette", "div")
+            For i = 0 To 31
+                With palette.ChildDomElements.Add("ico-swatch-" & i, "button")
+                    .Properties.type = "button"
+                    .Properties.className = "ico-swatch"
+                    If i = 31 Then
+                        .Properties.title = "Transparent"
+                        .Properties.className = "ico-swatch ico-swatch-transparent"
+                        .Properties.style.backgroundColor = "transparent"
+                    Else
+                        .Properties.title = "Select " & RGBHex(PaletteColor(i))
+                        .Properties.style.backgroundColor = RGBHex(PaletteColor(i))
+                    End If
+                    Select Case i
+                        Case 0: .AddEventListener("click", AddressOf Palette0Click)
+                        Case 1: .AddEventListener("click", AddressOf Palette1Click)
+                        Case 2: .AddEventListener("click", AddressOf Palette2Click)
+                        Case 3: .AddEventListener("click", AddressOf Palette3Click)
+                        Case 4: .AddEventListener("click", AddressOf Palette4Click)
+                        Case 5: .AddEventListener("click", AddressOf Palette5Click)
+                        Case 6: .AddEventListener("click", AddressOf Palette6Click)
+                        Case 7: .AddEventListener("click", AddressOf Palette7Click)
+                        Case 8: .AddEventListener("click", AddressOf Palette8Click)
+                        Case 9: .AddEventListener("click", AddressOf Palette9Click)
+                        Case 10: .AddEventListener("click", AddressOf Palette10Click)
+                        Case 11: .AddEventListener("click", AddressOf Palette11Click)
+                        Case 12: .AddEventListener("click", AddressOf Palette12Click)
+                        Case 13: .AddEventListener("click", AddressOf Palette13Click)
+                        Case 14: .AddEventListener("click", AddressOf Palette14Click)
+                        Case 15: .AddEventListener("click", AddressOf Palette15Click)
+                        Case 16: .AddEventListener("click", AddressOf Palette16Click)
+                        Case 17: .AddEventListener("click", AddressOf Palette17Click)
+                        Case 18: .AddEventListener("click", AddressOf Palette18Click)
+                        Case 19: .AddEventListener("click", AddressOf Palette19Click)
+                        Case 20: .AddEventListener("click", AddressOf Palette20Click)
+                        Case 21: .AddEventListener("click", AddressOf Palette21Click)
+                        Case 22: .AddEventListener("click", AddressOf Palette22Click)
+                        Case 23: .AddEventListener("click", AddressOf Palette23Click)
+                        Case 24: .AddEventListener("click", AddressOf Palette24Click)
+                        Case 25: .AddEventListener("click", AddressOf Palette25Click)
+                        Case 26: .AddEventListener("click", AddressOf Palette26Click)
+                        Case 27: .AddEventListener("click", AddressOf Palette27Click)
+                        Case 28: .AddEventListener("click", AddressOf Palette28Click)
+                        Case 29: .AddEventListener("click", AddressOf Palette29Click)
+                        Case 30: .AddEventListener("click", AddressOf Palette30Click)
+                        Case 31: .AddEventListener("click", AddressOf Palette31Click)
+                    End Select
+                End With
+            Next
+            Set row = .ChildDomElements.Add("ico-color-row", "div")
+            Set mFGButton = row.ChildDomElements.Add("ico-foreground", "button")
+            With mFGButton
+                .Properties.type = "button"
+                .Properties.innerText = "FG"
+                .Properties.title = "Edit foreground colour (left mouse button)"
+                .AddEventListener("click", AddressOf ForegroundClick)
+            End With
+            Set mBGButton = row.ChildDomElements.Add("ico-background", "button")
+            With mBGButton
+                .Properties.type = "button"
+                .Properties.innerText = "BG"
+                .Properties.title = "Edit background colour (right mouse button)"
+                .AddEventListener("click", AddressOf BackgroundClick)
+            End With
+            Set mColorInput = row.ChildDomElements.Add("ico-color", "input")
+            With mColorInput
+                .Properties.type = "color"
+                .AddEventListener("input", AddressOf ColorChanged)
+                .AddEventListener("change", AddressOf ColorChanged)
+            End With
+            Set mColorChip = row.ChildDomElements.Add("ico-color-chip", "div")
+            Set mHexInput = row.ChildDomElements.Add("ico-hex-info", "input")
+            With mHexInput
+                .Properties.type = "text"
+                .Properties.maxLength = 7
+                .Properties.placeholder = "#RRGGBB"
+                .Properties.title = "Enter 1 to 6 hex digits (e.g. FF = #0000FF), optionally prefixed by #; press Enter or Tab"
+                ' Use CHANGE (not INPUT) so typing a partially completed hex value
+                ' never triggers a reset of the field mid-keystroke.
+                .AddEventListener("change", AddressOf HexChanged)
+            End With
+            ' Single compact row: static "Opacity" label + slider, no value text.
+            Set row = .ChildDomElements.Add("ico-alpha-row", "div")
+            Set mAlphaLabel = row.ChildDomElements.Add("ico-alpha-label", "span")
+            With mAlphaLabel
+                .Properties.innerText = "Opacity"
+            End With
+            Set mAlphaInput = row.ChildDomElements.Add("ico-alpha", "input")
+            With mAlphaInput
+                .Properties.type = "range"
+                .Properties.min = "0"
+                .Properties.max = "255"
+                .Properties.step = "1"
+                .AddEventListener("input", AddressOf AlphaChanged)
+            End With
+        End With
+        mBuilt = True
+        stage = "initializing controls"
+        UpdateCanvasCursor
+        UpdateGridOverlay
+        SyncColourControls
+        Trace "BuildUI: complete"
+        Exit Sub
+BuildUiFailed:
+        Dim failureNumber As Long, failureText As String
+        failureNumber = Err.Number
+        failureText = Err.Description
+        mBuilt = False
+        Trace "BuildUI FAILED at " & stage & ": " & failureNumber & " - " & failureText
+    End Sub
+
+    Private Function RGBHex(ByVal c As Long) As String
+        Return "#" & Right$("0" & Hex$(RedOf(c)), 2) & _
+                     Right$("0" & Hex$(GreenOf(c)), 2) & _
+                     Right$("0" & Hex$(BlueOf(c)), 2)
+    End Function
+
+    Private Function PaletteColor(ByVal n As Long) As Long
+        Select Case n
+            Case 0: Return PackARGB(255, 0, 0, 0)
+            Case 1: Return PackARGB(255, 255, 255, 255)
+            Case 2: Return PackARGB(255, 235, 68, 76)
+            Case 3: Return PackARGB(255, 255, 161, 61)
+            Case 4: Return PackARGB(255, 255, 223, 87)
+            Case 5: Return PackARGB(255, 52, 185, 121)
+            Case 6: Return PackARGB(255, 55, 167, 240)
+            Case 7: Return PackARGB(255, 101, 97, 219)
+            Case 8: Return PackARGB(255, 181, 93, 211)
+            Case 9: Return PackARGB(255, 145, 81, 57)
+            Case 10: Return PackARGB(255, 142, 155, 172)
+            Case 11: Return PackARGB(255, 52, 58, 64)
+            Case 12: Return PackARGB(255, 103, 111, 121)
+            Case 13: Return PackARGB(255, 204, 213, 224)
+            Case 14: Return PackARGB(255, 132, 35, 47)
+            Case 15: Return PackARGB(255, 255, 107, 107)
+            Case 16: Return PackARGB(255, 255, 140, 175)
+            Case 17: Return PackARGB(255, 115, 48, 93)
+            Case 18: Return PackARGB(255, 134, 74, 203)
+            Case 19: Return PackARGB(255, 64, 83, 161)
+            Case 20: Return PackARGB(255, 25, 55, 112)
+            Case 21: Return PackARGB(255, 127, 206, 255)
+            Case 22: Return PackARGB(255, 38, 215, 224)
+            Case 23: Return PackARGB(255, 19, 132, 145)
+            Case 24: Return PackARGB(255, 29, 115, 64)
+            Case 25: Return PackARGB(255, 152, 219, 63)
+            Case 26: Return PackARGB(255, 113, 132, 50)
+            Case 27: Return PackARGB(255, 105, 68, 45)
+            Case 28: Return PackARGB(255, 204, 161, 118)
+            Case 29: Return PackARGB(255, 255, 197, 151)
+            Case 30: Return PackARGB(255, 255, 242, 209)
+            Case 31: Return PackARGB(0, 0, 0, 0)
+        End Select
+        Return PackARGB(255, 0, 0, 0)
+    End Function
+
+    Private Function LayerBit(ByVal index As Long) As Long
+        Return CLng(2 ^ index)
+    End Function
+
+    Private Function HasIncludedLayer(ByVal index As Long) As Boolean
+        Return (mIncludedMask And LayerBit(index)) <> 0
+    End Function
+
+    Private Sub IncludeLayer(ByVal index As Long)
+        mIncludedMask = mIncludedMask Or LayerBit(index)
+    End Sub
+
+    Private Function SourceHasNonSquareFrame() As Boolean
+        Dim i As Long
+        If Not mWasLoadedFromICO Then Exit Function
+        For i = 0 To ICON_LAYERS - 1
+            If mSourceWidth(i) > 0 And mSourceWidth(i) <> mSourceHeight(i) Then
+                Return True
+            End If
+        Next
+    End Function
+
+    ' Keep *all* context in the one footer: no duplicate title over canvas.
+    Private Sub UpdateStatusBar()
+        If Not mBuilt Then Exit Sub
+        Dim gridText As String
+        Dim sourceText As String
+        If mGridEnabled Then gridText = "On" Else gridText = "Off"
+        If HasIncludedLayer(mLayer) Then
+            If mWasLoadedFromICO And mSourceWidth(mLayer) > 0 Then
+                sourceText = "  |  Original: " & mSourceWidth(mLayer) & "×" & mSourceHeight(mLayer)
+            Else
+                sourceText = ""
+            End If
+        Else
+            sourceText = "  |  Preview only (not saved)"
+        End If
+        mStatus.Properties.innerText = IconSize(mLayer) & " × " & IconSize(mLayer) & _
+            sourceText & _
+            "  |  Zoom: " & mZoom & "×" & _
+            "  |  Tool: " & ToolName(mTool) & _
+            "  |  Grid: " & gridText & _
+            "  |  Undo: " & mUndoCount & " / Redo: " & mRedoCount & _
+            "  |  " & mStatusMessage
+    End Sub
+
+    Private Sub SetStatus(ByVal message As String)
+        mStatusMessage = message
+        UpdateStatusBar
+    End Sub
+
+    Private Sub Trace(ByVal message As String)
+        #If DEBUG_LOG Then
+            ' Leave a trail in the IDE DEBUG CONSOLE when a click is received.
+            On Error Resume Next
+            Addin.Host.DebugConsole.PrintText "[ICO Designer] " & message
+            On Error GoTo 0
+        #End If
+    End Sub
+
+    Private Function CurrentColor() As Long
+        Return PackARGB(mAlpha, mRed, mGreen, mBlue)
+    End Function
+
+    Private Function BackgroundColor() As Long
+        Return PackARGB(mBgAlpha, mBgRed, mBgGreen, mBgBlue)
+    End Function
+
+    Private Function EditingColor() As Long
+        If mEditingBackground Then Return BackgroundColor()
+        Return CurrentColor()
+    End Function
+
+    Private Sub SetEditingColor(ByVal c As Long)
+        If mEditingBackground Then
+            mBgAlpha = AlphaOf(c): mBgRed = RedOf(c)
+            mBgGreen = GreenOf(c): mBgBlue = BlueOf(c)
+        Else
+            mAlpha = AlphaOf(c): mRed = RedOf(c)
+            mGreen = GreenOf(c): mBlue = BlueOf(c)
+        End If
+        SyncColourControls
+    End Sub
+
+    Private Function CssColor(ByVal c As Long) As String
+        Return "rgba(" & RedOf(c) & "," & GreenOf(c) & "," & BlueOf(c) & "," & _
+               Replace$(CStr(AlphaOf(c) / 255#), ",", ".") & ")"
+    End Function
+
+    Private Sub SyncColourControls()
+        If Not mBuilt Then Exit Sub
+        Dim c As Long
+        c = EditingColor()
+        mColorInput.Properties.value = RGBHex(c)
+        mHexInput.Properties.value = RGBHex(c)
+        mAlphaInput.Properties.value = CStr(AlphaOf(c))
+        mColorChip.Properties.style.backgroundColor = CssColor(c)
+        mFGButton.Properties.style.backgroundColor = CssColor(CurrentColor())
+        mBGButton.Properties.style.backgroundColor = CssColor(BackgroundColor())
+        mFGButton.Properties.className = "ico-colour-choice"
+        mBGButton.Properties.className = "ico-colour-choice"
+        If mEditingBackground Then
+            mBGButton.Properties.className = "ico-colour-choice ico-colour-active"
+        Else
+            mFGButton.Properties.className = "ico-colour-choice ico-colour-active"
+        End If
+    End Sub
+
+    Private Sub ForegroundClick(ByVal eventInfo As HtmlEventProperties)
+        mEditingBackground = False
+        SyncColourControls
+        SetStatus "Editing foreground colour (left mouse button)."
+    End Sub
+
+    Private Sub BackgroundClick(ByVal eventInfo As HtmlEventProperties)
+        mEditingBackground = True
+        SyncColourControls
+        SetStatus "Editing background colour (right mouse button)."
+    End Sub
+
+    ' One UNSCALED inline SVG overlay containing all grid strokes.
+    ' This is NOT a tiled/scaled SVG background (the old v6 failure).
+    ' Chromium's crispEdges rasterizer snaps narrow vector strokes to
+    ' device-pixel boundaries.  The previous 1-CSS-pixel divs could become
+    ' alternating 1- and 2-device-pixel lines at fractional Windows DPI.
+    ' SVG width, height, and viewBox all equal n * mZoom: one vector unit
+    ' is exactly one CSS pixel, with no browser background-image resampling.
+    ' Regenerate only on resolution/zoom changes, not on every paint.
+    Private Sub UpdateGridOverlay()
+        If Not mBuilt Then Exit Sub
+        Dim n As Long, i As Long, total As Long, pos As Long
+        Dim svg As String
+
+        If mGridBuiltLayer <> mLayer Or mGridBuiltZoom <> mZoom Then
+            n = IconSize(mLayer)
+            total = n * mZoom
+
+            svg = "<svg xmlns='http://www.w3.org/2000/svg' width='" & total & _
+                  "' height='" & total & "' viewBox='0 0 " & total & " " & total & _
+                  "' shape-rendering='crispEdges' aria-hidden='true'>" & _
+                  "<path d='"
+            For i = 1 To n - 1
+                pos = i * mZoom
+                svg = svg & "M" & pos & " 0V" & total & _
+                            "M0 " & pos & "H" & total
+            Next
+            svg = svg & "' fill='none' stroke='#0a111e' " & _
+                        "stroke-opacity='0.40' stroke-width='0.55' " & _
+                        "shape-rendering='crispEdges'/></svg>"
+            mGrid.Properties.innerHTML = svg
+            mGridBuiltLayer = mLayer
+            mGridBuiltZoom = mZoom
+        End If
+
+        If mGridEnabled And mZoom >= 2 Then
+            mGrid.Properties.style.display = "block"
+        Else
+            mGrid.Properties.style.display = "none"
+        End If
+        If mGridEnabled Then
+            mGridButton.Properties.innerText = "Grid: On"
+            mGridButton.Properties.className = "ico-grid-active"
+        Else
+            mGridButton.Properties.innerText = "Grid: Off"
+            mGridButton.Properties.className = ""
+        End If
+    End Sub
+
+    Private Sub ToggleGridClick(ByVal eventInfo As HtmlEventProperties)
+        mGridEnabled = Not mGridEnabled
+        UpdateGridOverlay
+        If mGridEnabled Then
+            SetStatus "Pixel grid shown on editor (not saved in the ICO)."
+        Else
+            SetStatus "Pixel grid hidden."
+        End If
+    End Sub
+
+    ' Expensive operation at 256x256: generate BMP + base64 only when
+    ' needed, and avoid resending all six previews for every mousemove.
+    ' force=True is used on release, zoom, resize and other explicit actions.
+    Private Sub PaintBitmap(ByVal force As Boolean, ByVal wantPreviews As Boolean)
+        If Not mBuilt Or Not mReady Then Exit Sub
+        Dim tick As LongLong
+        tick = GetTickCount64()
+        If Not force Then
+            If Not mBitmapDirty Then Exit Sub
+            If IconSize(mLayer) >= 128 Then
+                If tick - mLastBitmapTick < 50 Then Exit Sub
+            End If
+        End If
+        Dim bmp() As Byte
+        Dim url As String
+        bmp = DisplayBmp(mPixels, mLayer)
+        url = "data:image/bmp;base64," & ToBase64(bmp)
+        mCanvas.Properties.style.backgroundImage = "url('" & url & "')"
+        mLastBitmapTick = tick
+        mBitmapDirty = False
+        ' Preview is still live, but is throttled separately on big frames.
+        If wantPreviews Or IconSize(mLayer) < 128 Or tick - mLastPreviewTick >= 180 Then
+            mPreviewTiny.Properties.src = url
+            mPreview24.Properties.src = url
+            mPreviewActual.Properties.src = url
+            mPreview48.Properties.src = url
+            mPreviewMedium.Properties.src = url
+            mPreviewLarge.Properties.src = url
+            mLastPreviewTick = tick
+        End If
+    End Sub
+
+    Private Sub RefreshDisplay()
+        If Not mBuilt Or Not mReady Then Exit Sub
+        Dim n As Long, i As Long
+        n = IconSize(mLayer)
+        mCanvas.Properties.style.backgroundRepeat = "no-repeat"
+        mCanvas.Properties.style.backgroundSize = "100% 100%"
+        mCanvas.Properties.style.width = (n * mZoom) & "px"
+        mCanvas.Properties.style.height = (n * mZoom) & "px"
+        UpdateGridOverlay
+        UpdateSelectionOverlay True
+        PaintBitmap True, True
+        For i = 0 To 6
+            Dim sizeCaption As String
+            Dim sizeClasses As String
+            sizeCaption = IconSize(i) & "×" & IconSize(i)
+            sizeClasses = "ico-size"
+            If HasIncludedLayer(i) Then
+                sizeClasses = sizeClasses & " ico-size-original"
+                If mWasLoadedFromICO And mSourceWidth(i) > 0 Then
+                    sizeCaption = mSourceWidth(i) & "×" & mSourceHeight(i) & " ✓"
+                    mSizes(i).Properties.title = "Included: original " & mSourceWidth(i) & "×" & mSourceHeight(i) & " frame"
+                    If mSourceWidth(i) <> mSourceHeight(i) Then
+                        mSizes(i).Properties.title = "Original " & mSourceWidth(i) & "×" & mSourceHeight(i) & "; saved as " & IconSize(i) & "×" & IconSize(i)
+                    End If
+                Else
+                    sizeCaption = sizeCaption & " ✓"
+                    mSizes(i).Properties.title = "New/edited frame; included when saving"
+                End If
+            Else
+                sizeCaption = sizeCaption & " ○"
+                sizeClasses = sizeClasses & " ico-size-missing"
+                mSizes(i).Properties.title = "Generated preview only; edit to include this resolution in the ICO"
+            End If
+            If i = mLayer Then sizeClasses = sizeClasses & " selected"
+            mSizes(i).Properties.innerText = sizeCaption
+            mSizes(i).Properties.className = sizeClasses
+        Next
+        SyncColourControls
+        UpdateStatusBar
+    End Sub
+
+    Private Sub SetDefaultZoomForLayer(ByVal index As Long)
+        Select Case IconSize(index)
+            Case 16: mZoom = 20
+            Case 24: mZoom = 14
+            Case 32: mZoom = 12
+            Case 48: mZoom = 8
+            Case 64: mZoom = 6
+            Case 128: mZoom = 4
+            Case 256: mZoom = 2
+        End Select
+    End Sub
+
+    Private Sub ChooseLayer(ByVal index As Long)
+        CancelZoomHold
+        If index < 0 Or index >= ICON_LAYERS Then Exit Sub
+        If mDragging Then EndStroke
+        If index <> mLayer Then ClearSelection
+        mLayer = index
+        mBitmapDirty = True
+        SetDefaultZoomForLayer index
+        RefreshDisplay
+        SetStatus "Editing " & IconSize(index) & "×" & IconSize(index) & " image"
+    End Sub
+
+    Private Sub Size0Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 0
+    End Sub
+    Private Sub Size1Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 1
+    End Sub
+    Private Sub Size2Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 2
+    End Sub
+    Private Sub Size3Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 3
+    End Sub
+    Private Sub Size4Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 4
+    End Sub
+    Private Sub Size5Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 5
+    End Sub
+    Private Sub Size6Click(ByVal e As HtmlEventProperties)
+        ChooseLayer 6
+    End Sub
+
+    Private Sub SelectPalette(ByVal index As Long)
+        Dim c As Long
+        c = PaletteColor(index)
+        SetEditingColor c
+        SetStatus "Selected palette colour " & (index + 1) & "."
+        Trace "selected palette " & index
+    End Sub
+    Private Sub Palette0Click(ByVal e As HtmlEventProperties)
+        SelectPalette 0
+    End Sub
+    Private Sub Palette1Click(ByVal e As HtmlEventProperties)
+        SelectPalette 1
+    End Sub
+    Private Sub Palette2Click(ByVal e As HtmlEventProperties)
+        SelectPalette 2
+    End Sub
+    Private Sub Palette3Click(ByVal e As HtmlEventProperties)
+        SelectPalette 3
+    End Sub
+    Private Sub Palette4Click(ByVal e As HtmlEventProperties)
+        SelectPalette 4
+    End Sub
+    Private Sub Palette5Click(ByVal e As HtmlEventProperties)
+        SelectPalette 5
+    End Sub
+    Private Sub Palette6Click(ByVal e As HtmlEventProperties)
+        SelectPalette 6
+    End Sub
+    Private Sub Palette7Click(ByVal e As HtmlEventProperties)
+        SelectPalette 7
+    End Sub
+    Private Sub Palette8Click(ByVal e As HtmlEventProperties)
+        SelectPalette 8
+    End Sub
+    Private Sub Palette9Click(ByVal e As HtmlEventProperties)
+        SelectPalette 9
+    End Sub
+    Private Sub Palette10Click(ByVal e As HtmlEventProperties)
+        SelectPalette 10
+    End Sub
+    Private Sub Palette11Click(ByVal e As HtmlEventProperties)
+        SelectPalette 11
+    End Sub
+    Private Sub Palette12Click(ByVal e As HtmlEventProperties)
+        SelectPalette 12
+    End Sub
+    Private Sub Palette13Click(ByVal e As HtmlEventProperties)
+        SelectPalette 13
+    End Sub
+    Private Sub Palette14Click(ByVal e As HtmlEventProperties)
+        SelectPalette 14
+    End Sub
+    Private Sub Palette15Click(ByVal e As HtmlEventProperties)
+        SelectPalette 15
+    End Sub
+    Private Sub Palette16Click(ByVal e As HtmlEventProperties)
+        SelectPalette 16
+    End Sub
+    Private Sub Palette17Click(ByVal e As HtmlEventProperties)
+        SelectPalette 17
+    End Sub
+    Private Sub Palette18Click(ByVal e As HtmlEventProperties)
+        SelectPalette 18
+    End Sub
+    Private Sub Palette19Click(ByVal e As HtmlEventProperties)
+        SelectPalette 19
+    End Sub
+    Private Sub Palette20Click(ByVal e As HtmlEventProperties)
+        SelectPalette 20
+    End Sub
+    Private Sub Palette21Click(ByVal e As HtmlEventProperties)
+        SelectPalette 21
+    End Sub
+    Private Sub Palette22Click(ByVal e As HtmlEventProperties)
+        SelectPalette 22
+    End Sub
+    Private Sub Palette23Click(ByVal e As HtmlEventProperties)
+        SelectPalette 23
+    End Sub
+    Private Sub Palette24Click(ByVal e As HtmlEventProperties)
+        SelectPalette 24
+    End Sub
+    Private Sub Palette25Click(ByVal e As HtmlEventProperties)
+        SelectPalette 25
+    End Sub
+    Private Sub Palette26Click(ByVal e As HtmlEventProperties)
+        SelectPalette 26
+    End Sub
+    Private Sub Palette27Click(ByVal e As HtmlEventProperties)
+        SelectPalette 27
+    End Sub
+    Private Sub Palette28Click(ByVal e As HtmlEventProperties)
+        SelectPalette 28
+    End Sub
+    Private Sub Palette29Click(ByVal e As HtmlEventProperties)
+        SelectPalette 29
+    End Sub
+    Private Sub Palette30Click(ByVal e As HtmlEventProperties)
+        SelectPalette 30
+    End Sub
+    Private Sub Palette31Click(ByVal e As HtmlEventProperties)
+        SelectPalette 31
+    End Sub
+
+    Private Sub ColorChanged(ByVal eventInfo As HtmlEventProperties)
+        Dim hexColor As String
+        On Error GoTo BadColor
+        ' Read from the retained DOM control, not the event.target payload.
+        hexColor = CStr(mColorInput.Properties.value)
+        If Len(hexColor) <> 7 Then Exit Sub
+        Dim c As Long
+        c = EditingColor()
+        SetEditingColor PackARGB(AlphaOf(c), _
+                       CLng("&H" & Mid$(hexColor, 2, 2)), _
+                       CLng("&H" & Mid$(hexColor, 4, 2)), _
+                       CLng("&H" & Mid$(hexColor, 6, 2)))
+        SetStatus "Colour changed to " & hexColor
+        Exit Sub
+BadColor:
+        Trace "colour input error: " & Err.Description
+    End Sub
+
+    ' Editable HTML hex colour.  No colour change is committed until Enter
+    ' or the input losing focus fires the change event.
+    Private Sub HexChanged(ByVal eventInfo As HtmlEventProperties)
+        Dim hexColor As String
+        Dim i As Long
+        On Error GoTo BadHex
+        hexColor = UCase$(Trim$(CStr(mHexInput.Properties.value)))
+        ' Accept one to six hex digits with an optional # prefix.
+        ' Short numeric values are left-padded, e.g. FF => #0000FF.
+        If Left$(hexColor, 1) = "#" Then hexColor = Mid$(hexColor, 2)
+        If Len(hexColor) < 1 Or Len(hexColor) > 6 Then GoTo BadHex
+        For i = 1 To Len(hexColor)
+            If InStr(1, "0123456789ABCDEF", Mid$(hexColor, i, 1)) = 0 Then GoTo BadHex
+        Next
+        hexColor = "#" & Right$("000000" & hexColor, 6)
+        Dim c As Long
+        c = EditingColor()
+        SetEditingColor PackARGB(AlphaOf(c), _
+                       CLng("&H" & Mid$(hexColor, 2, 2)), _
+                       CLng("&H" & Mid$(hexColor, 4, 2)), _
+                       CLng("&H" & Mid$(hexColor, 6, 2)))
+        SetStatus "Colour changed to " & hexColor
+        Exit Sub
+BadHex:
+        ' Keep the previous valid selection, including its alpha value.
+        SyncColourControls
+        SetStatus "Invalid colour: enter 1-6 hex digits, optionally prefixed with #."
+    End Sub
+
+    Private Sub AlphaChanged(ByVal eventInfo As HtmlEventProperties)
+        On Error GoTo BadAlpha
+        Dim alpha As Long, c As Long
+        alpha = CLng(mAlphaInput.Properties.value)
+        If alpha < 0 Then alpha = 0
+        If alpha > 255 Then alpha = 255
+        c = EditingColor()
+        SetEditingColor PackARGB(alpha, RedOf(c), GreenOf(c), BlueOf(c))
+        SetStatus "Opacity changed to " & alpha
+        Exit Sub
+BadAlpha:
+        Trace "alpha slider error: " & Err.Description
+    End Sub
+
+    ' Bound the displayed canvas to 8192px per side.  Smaller layers may
+    ' zoom to 64x; the 256px layer stops at 32x, avoiding a 16K surface.
+    Private Function MaximumZoom() As Long
+        Dim cap As Long
+        cap = MAX_CANVAS_SIDE \ IconSize(mLayer)
+        If cap > MAX_ZOOM Then cap = MAX_ZOOM
+        If cap < 1 Then cap = 1
+        Return cap
+    End Function
+
+    ' Zooming changes only geometry.  Rebuilding the BMP data URI and six
+    ' image previews for every timer tick would waste time on big icons.
+    Private Sub RefreshZoomGeometry()
+        If Not mBuilt Or Not mReady Then Exit Sub
+        Dim side As Long
+        side = IconSize(mLayer) * mZoom
+        mCanvas.Properties.style.width = side & "px"
+        mCanvas.Properties.style.height = side & "px"
+        UpdateGridOverlay
+        UpdateSelectionOverlay True
+        UpdateStatusBar
+    End Sub
+
+    Private Function ZoomOneStep(ByVal direction As Long) As Boolean
+        Dim target As Long
+        target = mZoom + direction
+        If target < 1 Or target > MaximumZoom() Then Exit Function
+        mZoom = target
+        RefreshZoomGeometry
+        Return True
+    End Function
+
+    ' Mouse press applies the first step immediately.  The following click
+    ' event on release must be consumed to avoid an unwanted extra step.
+    Private Function ConsumeZoomReleaseClick(ByVal direction As Long) As Boolean
+        If mZoomSuppressDirection = direction Then
+            If GetTickCount64() <= mZoomSuppressUntil Then
+                mZoomSuppressDirection = 0
+                mZoomSuppressUntil = 0
+                Return True
+            End If
+        End If
+        mZoomSuppressDirection = 0
+        mZoomSuppressUntil = 0
+    End Function
+
+    Private Sub ZoomInClick(ByVal eventInfo As HtmlEventProperties)
+        If ConsumeZoomReleaseClick(1) Then Exit Sub
+        ZoomOneStep 1
+    End Sub
+
+    Private Sub ZoomOutClick(ByVal eventInfo As HtmlEventProperties)
+        If ConsumeZoomReleaseClick(-1) Then Exit Sub
+        ZoomOneStep -1
+    End Sub
+
+    Private Sub ZoomInDown(ByVal eventInfo As HtmlEventProperties)
+        StartZoomHold 1, eventInfo
+    End Sub
+
+    Private Sub ZoomOutDown(ByVal eventInfo As HtmlEventProperties)
+        StartZoomHold -1, eventInfo
+    End Sub
+
+    Private Sub StartZoomHold(ByVal direction As Long, ByVal eventInfo As HtmlEventProperties)
+        ' Only the primary mouse button should trigger repeating zoom.
+        Dim mouseButton As Variant
+        mouseButton = 0
+        On Error Resume Next
+        mouseButton = eventInfo.button
+        If Err.Number <> 0 Then mouseButton = 0
+        Err.Clear
+        On Error GoTo 0
+        If IsNumeric(mouseButton) Then
+            If CLng(mouseButton) <> 0 Then Exit Sub
+        End If
+
+        CancelZoomHold
+        mZoomSuppressDirection = 0
+        mZoomSuppressUntil = 0
+        If Not ZoomOneStep(direction) Then Exit Sub
+
+        ' Hold remains active until release; click from this mouse press
+        ' must be ignored because the step already happened on mousedown.
+        mZoomHoldDirection = direction
+        mZoomHoldRepeated = False
+        mZoomSuppressDirection = direction
+        mZoomSuppressUntil = GetTickCount64() + 60000
+        If mZoomTimer Is Nothing Then Set mZoomTimer = New AddinTimer
+        mZoomTimer.Enabled = False
+        mZoomTimer.Interval = ZOOM_DWELL_MS
+        mZoomTimer.Enabled = True
+    End Sub
+
+    Private Sub mZoomTimer_Timer()
+        If mZoomHoldDirection = 0 Then Exit Sub
+        If Not ZoomOneStep(mZoomHoldDirection) Then
+            CancelZoomHold
+            Exit Sub
+        End If
+        If Not mZoomHoldRepeated Then
+            mZoomHoldRepeated = True
+            ' Changing Interval rearms the IDE timer for subsequent steps.
+            mZoomTimer.Interval = ZOOM_REPEAT_MS
+        End If
+    End Sub
+
+    ' A blur/mouseleave for the PREVIOUS zoom button can arrive after
+    ' mousedown for the opposite button.  Do not cancel that new hold.
+    Private Sub ZoomInLostCapture(ByVal eventInfo As HtmlEventProperties)
+        If mZoomHoldDirection = 1 Then CancelZoomHold
+    End Sub
+
+    Private Sub ZoomOutLostCapture(ByVal eventInfo As HtmlEventProperties)
+        If mZoomHoldDirection = -1 Then CancelZoomHold
+    End Sub
+
+    ' Mouseup from anywhere in the designer always releases the active hold.
+    Private Sub ZoomButtonReleased(ByVal eventInfo As HtmlEventProperties)
+        CancelZoomHold
+    End Sub
+
+    Private Sub CancelZoomHold()
+        If mZoomHoldDirection <> 0 Then
+            ' The browser generates a click after mouseup, but the initial
+            ' step already occurred on mousedown.  The short-lived guard
+            ' also covers long holds; a new press always clears it.
+            mZoomSuppressDirection = mZoomHoldDirection
+            mZoomSuppressUntil = GetTickCount64() + 250
+        End If
+        mZoomHoldDirection = 0
+        mZoomHoldRepeated = False
+        If Not mZoomTimer Is Nothing Then mZoomTimer.Enabled = False
+    End Sub
+
+    ' Initial mousedown is on the bitmap DIV, so offsetX/Y are canvas-local.
+    ' Root-level move/up events use a saved client-space anchor instead.
+    Private Function CanvasXY(ByVal e As HtmlEventProperties, ByRef x As Long, ByRef y As Long) As Boolean
+        Dim vx As Variant, vy As Variant
+        Dim n As Long
+        n = IconSize(mLayer)
+        vx = Empty: vy = Empty
+        On Error Resume Next
+        vx = e.offsetX
+        vy = e.offsetY
+        If Err.Number <> 0 Then vx = Empty: vy = Empty
+        Err.Clear
+        On Error GoTo 0
+        If Not IsNumeric(vx) Or Not IsNumeric(vy) Then
+            ' Secondary fallback for hosts exposing older layer coordinates.
+            On Error Resume Next
+            vx = e.layerX
+            vy = e.layerY
+            If Err.Number <> 0 Then vx = Empty: vy = Empty
+            Err.Clear
+            On Error GoTo 0
+        End If
+        If IsNumeric(vx) And IsNumeric(vy) Then
+            ' Check bounds before Fix(): Fix(-0.1) = 0 and would draw
+            ' into the first pixel just outside the editor.
+            If CDbl(vx) < 0 Or CDbl(vy) < 0 Then Exit Function
+            If CDbl(vx) >= CDbl(n) * CDbl(mZoom) Then Exit Function
+            If CDbl(vy) >= CDbl(n) * CDbl(mZoom) Then Exit Function
+            x = CLng(Fix(CDbl(vx) / CDbl(mZoom)))
+            y = CLng(Fix(CDbl(vy) / CDbl(mZoom)))
+            CanvasXY = True
+            Exit Function
+        End If
+        Trace "no local pixel coordinates (offsetX/offsetY or layerX/layerY)"
+        SetStatus "DOM event lacks local coordinates; check offsetX/offsetY in the host."
+    End Function
+
+    Private Function MouseClientXY(ByVal e As HtmlEventProperties, _
+                                   ByRef cx As Double, ByRef cy As Double) As Boolean
+        Dim a As Variant, b As Variant
+        a = Empty: b = Empty
+        On Error Resume Next
+        a = e.clientX
+        b = e.clientY
+        If Err.Number <> 0 Then a = Empty: b = Empty
+        Err.Clear
+        On Error GoTo 0
+        If Not IsNumeric(a) Or Not IsNumeric(b) Then Exit Function
+        cx = CDbl(a): cy = CDbl(b)
+        MouseClientXY = True
+    End Function
+
+    Private Function DragXY(ByVal e As HtmlEventProperties, _
+                            ByRef x As Long, ByRef y As Long, _
+                            ByRef isOutside As Boolean) As Boolean
+        Dim cx As Double, cy As Double
+        Dim localX As Double, localY As Double
+        Dim side As Long
+        If Not mHaveDragAnchor Then Exit Function
+        If Not MouseClientXY(e, cx, cy) Then Exit Function
+        localX = mDownOffsetX + cx - mDownClientX
+        localY = mDownOffsetY + cy - mDownClientY
+        side = IconSize(mLayer)
+        isOutside = (localX < 0 Or localY < 0 Or _
+                     localX >= CDbl(side) * mZoom Or _
+                     localY >= CDbl(side) * mZoom)
+        ' Clip to canvas bounds: a shape can be previewed while outside it;
+        ' a pencil stroke reaches its nearest border, then resumes on return.
+        If localX < 0 Then localX = 0
+        If localY < 0 Then localY = 0
+        If localX >= CDbl(side) * mZoom Then localX = CDbl(side) * mZoom - 0.01
+        If localY >= CDbl(side) * mZoom Then localY = CDbl(side) * mZoom - 0.01
+        x = CLng(Fix(localX / mZoom))
+        y = CLng(Fix(localY / mZoom))
+        DragXY = True
+    End Function
+
+    ' Capture a compact snapshot of one layer (or all seven for a global
+    ' operation).  scope=-1 is all layers, otherwise a resolution index.
+    Private Function Snapshot(ByVal scope As Long) As Variant
+        Dim frame() As Long
+        Dim count As Long, base As Long, i As Long
+        If scope = -1 Then
+            base = 0
+            count = ICON_LAYERS * ICON_SLOT
+        Else
+            base = scope * ICON_SLOT
+            count = IconSize(scope) * IconSize(scope)
+        End If
+        ReDim frame(0 To count - 1)
+        For i = 0 To count - 1
+            frame(i) = mPixels(base + i)
+        Next
+        Return frame
+    End Function
+
+    Private Sub RestoreSnapshot(ByVal scope As Long, ByVal frame As Variant)
+        Dim count As Long, base As Long, i As Long
+        If scope = -1 Then
+            base = 0
+            count = ICON_LAYERS * ICON_SLOT
+        Else
+            base = scope * ICON_SLOT
+            count = IconSize(scope) * IconSize(scope)
+        End If
+        For i = 0 To count - 1
+            mPixels(base + i) = CLng(frame(i))
+        Next
+        mBitmapDirty = True
+    End Sub
+
+    Private Sub ResetHistory()
+        Dim i As Long
+        For i = 0 To HISTORY_LIMIT - 1
+            mUndoFrames(i) = Empty
+            mRedoFrames(i) = Empty
+            mUndoMasks(i) = 0: mRedoMasks(i) = 0
+            mUndoLoaded(i) = False: mRedoLoaded(i) = False
+        Next
+        mUndoCount = 0: mRedoCount = 0
+        mUndoHead = 0: mRedoHead = 0
+    End Sub
+
+    Private Sub ClearRedoHistory()
+        Dim i As Long
+        For i = 0 To HISTORY_LIMIT - 1
+            mRedoFrames(i) = Empty
+        Next
+        mRedoCount = 0
+        mRedoHead = 0
+    End Sub
+
+    ' Circular storage: no O(depth) re-shuffling of 256x256 snapshots.
+    Private Sub PushUndoFrame(ByVal scope As Long, ByVal frame As Variant)
+        mUndoFrames(mUndoHead) = frame
+        mUndoScopes(mUndoHead) = scope
+        mUndoMasks(mUndoHead) = mIncludedMask
+        mUndoLoaded(mUndoHead) = mWasLoadedFromICO
+        mUndoHead = (mUndoHead + 1) Mod HISTORY_LIMIT
+        If mUndoCount < HISTORY_LIMIT Then mUndoCount = mUndoCount + 1
+        ClearRedoHistory
+    End Sub
+
+    Private Sub PushRedoCurrent(ByVal scope As Long)
+        mRedoFrames(mRedoHead) = Snapshot(scope)
+        mRedoScopes(mRedoHead) = scope
+        mRedoMasks(mRedoHead) = mIncludedMask
+        mRedoLoaded(mRedoHead) = mWasLoadedFromICO
+        mRedoHead = (mRedoHead + 1) Mod HISTORY_LIMIT
+        If mRedoCount < HISTORY_LIMIT Then mRedoCount = mRedoCount + 1
+    End Sub
+
+    Private Sub PushUndoCurrent(ByVal scope As Long)
+        PushUndoFrame scope, Snapshot(scope)
+    End Sub
+
+    Private Sub BeginStrokeSnapshot()
+        Dim i As Long, count As Long, base As Long
+        count = IconSize(mLayer) * IconSize(mLayer)
+        base = mLayer * ICON_SLOT
+        ReDim mStrokeBase(0 To count - 1)
+        For i = 0 To count - 1
+            mStrokeBase(i) = mPixels(base + i)
+        Next
+        mStrokeBaseValid = True
+    End Sub
+
+    Private Sub RestoreStrokeBase()
+        If Not mStrokeBaseValid Then Exit Sub
+        Dim i As Long, base As Long
+        base = mLayer * ICON_SLOT
+        For i = 0 To UBound(mStrokeBase)
+            mPixels(base + i) = mStrokeBase(i)
+        Next
+        mBitmapDirty = True
+    End Sub
+
+    Private Sub Plot(ByVal x As Long, ByVal y As Long, ByVal c As Long)
+        Dim n As Long, p As Long
+        n = IconSize(mLayer)
+        If x < 0 Or y < 0 Or x >= n Or y >= n Then Exit Sub
+        p = mLayer * ICON_SLOT + y * n + x
+        If mPixels(p) <> c Then
+            mPixels(p) = c
+            mStrokeChanged = True
+            mBitmapDirty = True
+        End If
+    End Sub
+
+    Private Sub DrawLine(ByVal x0 As Long, ByVal y0 As Long, _
+                         ByVal x1 As Long, ByVal y1 As Long, ByVal c As Long)
+        Dim dx As Long, dy As Long, sx As Long, sy As Long
+        Dim err As Long, twiceErr As Long
+        dx = Abs(x1 - x0)
+        If x0 < x1 Then sx = 1 Else sx = -1
+        dy = -Abs(y1 - y0)
+        If y0 < y1 Then sy = 1 Else sy = -1
+        err = dx + dy
+        Do
+            Plot x0, y0, c
+            If x0 = x1 And y0 = y1 Then Exit Do
+            twiceErr = err * 2
+            If twiceErr >= dy Then
+                err = err + dy
+                x0 = x0 + sx
+            End If
+            If twiceErr <= dx Then
+                err = err + dx
+                y0 = y0 + sy
+            End If
+        Loop
+    End Sub
+
+    Private Sub DrawRect(ByVal x0 As Long, ByVal y0 As Long, _
+                         ByVal x1 As Long, ByVal y1 As Long, ByVal c As Long)
+        DrawLine x0, y0, x1, y0, c
+        DrawLine x1, y0, x1, y1, c
+        DrawLine x1, y1, x0, y1, c
+        DrawLine x0, y1, x0, y0, c
+    End Sub
+
+    Private Sub DrawEllipse(ByVal x0 As Long, ByVal y0 As Long, _
+                            ByVal x1 As Long, ByVal y1 As Long, ByVal c As Long)
+        Dim i As Long
+        Dim cx As Double, cy As Double, rx As Double, ry As Double
+        cx = (x0 + x1) / 2#: cy = (y0 + y1) / 2#
+        rx = Abs(x1 - x0) / 2#: ry = Abs(y1 - y0) / 2#
+        For i = 0 To 1439
+            Plot CLng(cx + rx * Cos(i * 6.283185307179586# / 1440#)), _
+                 CLng(cy + ry * Sin(i * 6.283185307179586# / 1440#)), c
+        Next
+    End Sub
+
+    Private Sub FloodFill(ByVal x As Long, ByVal y As Long, ByVal fillColor As Long)
+        Dim n As Long, original As Long, base As Long, location As Long
+        Dim queue(0 To 65535) As Long
+        Dim head As Long, tail As Long
+        Dim cur As Long, px As Long, py As Long
+        n = IconSize(mLayer)
+        base = mLayer * ICON_SLOT
+        original = mPixels(base + y * n + x)
+        If original = fillColor Then Exit Sub
+        queue(0) = y * n + x
+        head = 0: tail = 1
+        mPixels(base + queue(0)) = fillColor
+        mStrokeChanged = True
+        mBitmapDirty = True
+        Do While head < tail
+            cur = queue(head): head = head + 1
+            px = cur Mod n: py = cur \ n
+            If px > 0 Then
+                location = cur - 1
+                If mPixels(base + location) = original Then
+                    mPixels(base + location) = fillColor
+                    queue(tail) = location: tail = tail + 1
+                End If
+            End If
+            If px < n - 1 Then
+                location = cur + 1
+                If mPixels(base + location) = original Then
+                    mPixels(base + location) = fillColor
+                    queue(tail) = location: tail = tail + 1
+                End If
+            End If
+            If py > 0 Then
+                location = cur - n
+                If mPixels(base + location) = original Then
+                    mPixels(base + location) = fillColor
+                    queue(tail) = location: tail = tail + 1
+                End If
+            End If
+            If py < n - 1 Then
+                location = cur + n
+                If mPixels(base + location) = original Then
+                    mPixels(base + location) = fillColor
+                    queue(tail) = location: tail = tail + 1
+                End If
+            End If
+        Loop
+    End Sub
+
+    ' --- Additional raster drawing tools ------------------------------------
+    Private Sub ReplaceExactColour(ByVal x As Long, ByVal y As Long, ByVal replacement As Long)
+        Dim n As Long, base As Long, oldColor As Long, i As Long
+        n = IconSize(mLayer): base = mLayer * ICON_SLOT
+        oldColor = mPixels(base + y * n + x)
+        If replacement = oldColor Then Exit Sub
+        For i = 0 To n * n - 1
+            If mPixels(base + i) = oldColor Then
+                mPixels(base + i) = replacement
+                mStrokeChanged = True
+            End If
+        Next
+        If mStrokeChanged Then mBitmapDirty = True
+    End Sub
+
+    Private Sub DrawFilledRect(ByVal x0 As Long, ByVal y0 As Long, _
+                               ByVal x1 As Long, ByVal y1 As Long, ByVal c As Long)
+        Dim x As Long, y As Long
+        For y = MinInt(y0, y1) To MaxInt(y0, y1)
+            For x = MinInt(x0, x1) To MaxInt(x0, x1)
+                Plot x, y, c
+            Next
+        Next
+    End Sub
+
+    Private Sub DrawFilledEllipse(ByVal x0 As Long, ByVal y0 As Long, _
+                                  ByVal x1 As Long, ByVal y1 As Long, ByVal c As Long)
+        Dim x As Long, y As Long, cx As Double, cy As Double
+        Dim rx As Double, ry As Double, u As Double, v As Double
+        cx = (x0 + x1) / 2#: cy = (y0 + y1) / 2#
+        rx = (Abs(x1 - x0) + 1) / 2#: ry = (Abs(y1 - y0) + 1) / 2#
+        For y = MinInt(y0, y1) To MaxInt(y0, y1)
+            For x = MinInt(x0, x1) To MaxInt(x0, x1)
+                u = (x - cx) / rx: v = (y - cy) / ry
+                If u * u + v * v <= 1.00001 Then Plot x, y, c
+            Next
+        Next
+    End Sub
+
+    Private Function MinInt(ByVal a As Long, ByVal b As Long) As Long
+        If a < b Then Return a
+        Return b
+    End Function
+
+    Private Function MaxInt(ByVal a As Long, ByVal b As Long) As Long
+        If a > b Then Return a
+        Return b
+    End Function
+
+    Private Function InterpolateColour(ByVal a As Long, ByVal b As Long, ByVal t As Double) As Long
+        If t < 0# Then t = 0#
+        If t > 1# Then t = 1#
+        Return PackARGB(CLng(AlphaOf(a) + t * (AlphaOf(b) - AlphaOf(a))), _
+                        CLng(RedOf(a) + t * (RedOf(b) - RedOf(a))), _
+                        CLng(GreenOf(a) + t * (GreenOf(b) - GreenOf(a))), _
+                        CLng(BlueOf(a) + t * (BlueOf(b) - BlueOf(a))))
+    End Function
+
+    Private Sub DrawGradient(ByVal x0 As Long, ByVal y0 As Long, ByVal x1 As Long, ByVal y1 As Long)
+        Dim dx As Double, dy As Double, denom As Double, t As Double
+        Dim x As Long, y As Long, n As Long
+        n = IconSize(mLayer)
+        dx = x1 - x0: dy = y1 - y0
+        denom = dx * dx + dy * dy
+        If denom < 0.000001 Then
+            Plot x0, y0, mStrokeColor
+            Exit Sub
+        End If
+        Dim finalColor As Long
+        ' The opposite colour is ALWAYS the other member of the FG/BG pair.
+        If mMouseButton = 2 Then
+            finalColor = CurrentColor()
+        Else
+            finalColor = BackgroundColor()
+        End If
+        For y = 0 To n - 1
+            For x = 0 To n - 1
+                t = ((x - x0) * dx + (y - y0) * dy) / denom
+                Plot x, y, InterpolateColour(mStrokeColor, finalColor, t)
+            Next
+        Next
+    End Sub
+
+    ' --- Non-destructive rectangular / freehand selections ------------------
+    Private Sub ClearSelection()
+        mSelectionCount = 0
+        mSelectionKind = 0
+        mSelectionLayer = -1
+        mLassoCount = 0
+        Erase mSelectionMask
+        If mBuilt Then
+            If Not mSelectionOverlay Is Nothing Then
+                mSelectionOverlay.Properties.style.display = "none"
+            End If
+        End If
+    End Sub
+
+    Private Function SelectionHit(ByVal x As Long, ByVal y As Long) As Boolean
+        If mSelectionCount = 0 Or mSelectionLayer <> mLayer Then Exit Function
+        Dim n As Long
+        n = IconSize(mLayer)
+        If x < 0 Or y < 0 Or x >= n Or y >= n Then Exit Function
+        Return (mSelectionMask(y * n + x) <> 0)
+    End Function
+
+    Private Sub CountSelection()
+        Dim i As Long, n As Long, x As Long, y As Long
+        n = IconSize(mLayer)
+        mSelectionCount = 0
+        mSelX0 = n: mSelY0 = n: mSelX1 = 0: mSelY1 = 0
+        For i = 0 To n * n - 1
+            If mSelectionMask(i) <> 0 Then
+                mSelectionCount = mSelectionCount + 1
+                x = i Mod n: y = i \ n
+                mSelX0 = MinInt(mSelX0, x): mSelY0 = MinInt(mSelY0, y)
+                mSelX1 = MaxInt(mSelX1, x): mSelY1 = MaxInt(mSelY1, y)
+            End If
+        Next
+    End Sub
+
+    Private Sub MakeRectSelection(ByVal x0 As Long, ByVal y0 As Long, _
+                                  ByVal x1 As Long, ByVal y1 As Long)
+        Dim n As Long, x As Long, y As Long
+        n = IconSize(mLayer)
+        ReDim mSelectionMask(0 To n * n - 1)
+        For y = MinInt(y0, y1) To MaxInt(y0, y1)
+            For x = MinInt(x0, x1) To MaxInt(x0, x1)
+                mSelectionMask(y * n + x) = 1
+            Next
+        Next
+        mSelectionLayer = mLayer
+        mSelectionKind = 1
+        CountSelection
+    End Sub
+
+    Private Sub AddLassoPoint(ByVal x As Long, ByVal y As Long)
+        If mLassoCount > 0 Then
+            If mLassoX(mLassoCount - 1) = x And mLassoY(mLassoCount - 1) = y Then Exit Sub
+        End If
+        If mLassoCount >= 65536 Then Exit Sub
+        mLassoX(mLassoCount) = x
+        mLassoY(mLassoCount) = y
+        mLassoCount = mLassoCount + 1
+    End Sub
+
+    Private Sub MarkLassoEdge(ByVal x0 As Long, ByVal y0 As Long, _
+                              ByVal x1 As Long, ByVal y1 As Long)
+        Dim n As Long, dx As Long, dy As Long, sx As Long, sy As Long
+        Dim er As Long, er2 As Long
+        n = IconSize(mLayer)
+        dx = Abs(x1 - x0): dy = -Abs(y1 - y0)
+        If x0 < x1 Then sx = 1 Else sx = -1
+        If y0 < y1 Then sy = 1 Else sy = -1
+        er = dx + dy
+        Do
+            If x0 >= 0 And y0 >= 0 And x0 < n And y0 < n Then
+                mSelectionMask(y0 * n + x0) = 1
+            End If
+            If x0 = x1 And y0 = y1 Then Exit Do
+            er2 = er * 2
+            If er2 >= dy Then er = er + dy: x0 = x0 + sx
+            If er2 <= dx Then er = er + dx: y0 = y0 + sy
+        Loop
+    End Sub
+
+    Private Sub MakeLassoSelection()
+        Dim n As Long, x As Long, y As Long, i As Long, j As Long
+        Dim k As Long, crossings As Long, intersection As Double
+        Dim sorted() As Double, tmp As Double, scanY As Double
+        Dim minY As Long, maxY As Long
+        n = IconSize(mLayer)
+        ReDim mSelectionMask(0 To n * n - 1)
+        If mLassoCount >= 3 Then
+            ReDim sorted(0 To mLassoCount - 1)
+            minY = n - 1: maxY = 0
+            For i = 0 To mLassoCount - 1
+                minY = MinInt(minY, mLassoY(i))
+                maxY = MaxInt(maxY, mLassoY(i))
+            Next
+            ' A scanline intersects only polygon edges.  Complexity is roughly
+            ' O(height*vertices), not O(width*height*vertices).
+            For y = minY To maxY
+                scanY = y + 0.5
+                crossings = 0
+                j = mLassoCount - 1
+                For i = 0 To mLassoCount - 1
+                    If (CDbl(mLassoY(i)) > scanY) <> (CDbl(mLassoY(j)) > scanY) Then
+                        intersection = mLassoX(i) + (scanY - mLassoY(i)) * _
+                          (CDbl(mLassoX(j) - mLassoX(i))) / _
+                          CDbl(mLassoY(j) - mLassoY(i))
+                        sorted(crossings) = intersection
+                        crossings = crossings + 1
+                    End If
+                    j = i
+                Next
+                For i = 1 To crossings - 1
+                    tmp = sorted(i): k = i - 1
+                    Do While k >= 0
+                        If sorted(k) <= tmp Then Exit Do
+                        sorted(k + 1) = sorted(k)
+                        k = k - 1
+                    Loop
+                    sorted(k + 1) = tmp
+                Next
+                For k = 0 To crossings - 2 Step 2
+                    For x = 0 To n - 1
+                        If CDbl(x) + 0.5 >= sorted(k) And _
+                           CDbl(x) + 0.5 < sorted(k + 1) Then
+                            mSelectionMask(y * n + x) = 1
+                        End If
+                    Next
+                Next
+            Next
+        End If
+        If mLassoCount >= 1 Then
+            j = mLassoCount - 1
+            For i = 0 To mLassoCount - 1
+                MarkLassoEdge mLassoX(j), mLassoY(j), mLassoX(i), mLassoY(i)
+                j = i
+            Next
+        End If
+        mSelectionLayer = mLayer
+        mSelectionKind = 2
+        CountSelection
+    End Sub
+
+    ' Selected pixels come from the original snapshot (no overlap smearing).
+    ' Ctrl+drag or right-drag copies; ordinary left-drag moves them.
+    Private Sub ApplySelectionMove(ByVal dx As Long, ByVal dy As Long, ByVal force As Boolean)
+        If mSelectionCount = 0 Or Not mStrokeBaseValid Then Exit Sub
+        Dim n As Long, i As Long, x As Long, y As Long
+        Dim oldX As Long, oldY As Long, j As Long
+        n = IconSize(mLayer)
+        If dx < -mSelX0 Then dx = -mSelX0
+        If dy < -mSelY0 Then dy = -mSelY0
+        If dx > n - 1 - mSelX1 Then dx = n - 1 - mSelX1
+        If dy > n - 1 - mSelY1 Then dy = n - 1 - mSelY1
+        mMoveDx = dx: mMoveDy = dy
+        If Not force And n >= 128 Then
+            If GetTickCount64() - mLastBitmapTick < 50 Then
+                ' Keep the selection border where the last bitmap actually
+                ' rendered.  Advancing it alone makes the pixels appear one
+                ' or more cells behind during a throttled drag.
+                Exit Sub
+            End If
+        End If
+        RestoreStrokeBase
+        mStrokeChanged = False
+        If Not mMoveCopy Then
+            For i = 0 To n * n - 1
+                If mSelectionMask(i) <> 0 Then
+                    Plot (i Mod n), (i \ n), 0
+                End If
+            Next
+        End If
+        For i = 0 To n * n - 1
+            If mSelectionMask(i) <> 0 Then
+                oldX = i Mod n: oldY = i \ n
+                x = oldX + dx: y = oldY + dy
+                If x >= 0 And y >= 0 And x < n And y < n Then
+                    Plot x, y, mStrokeBase(i)
+                End If
+            End If
+        Next
+        ' Update the bitmap and selection outline as one visual frame.
+        ' Do not let the overlay's separate 35ms throttle skip this update:
+        ' the two must display the same integer dx/dy throughout a drag.
+        PaintBitmap True, False
+        UpdateSelectionOverlay True
+    End Sub
+
+    Private Sub TranslateSelectionMask(ByVal dx As Long, ByVal dy As Long)
+        If mSelectionCount = 0 Or (dx = 0 And dy = 0) Then Exit Sub
+        Dim translated() As Byte
+        Dim n As Long, i As Long, x As Long, y As Long
+        n = IconSize(mLayer)
+        ReDim translated(0 To n * n - 1)
+        For i = 0 To n * n - 1
+            If mSelectionMask(i) <> 0 Then
+                x = (i Mod n) + dx: y = (i \ n) + dy
+                If x >= 0 And y >= 0 And x < n And y < n Then translated(y * n + x) = 1
+            End If
+        Next
+        mSelectionMask = translated
+        If mSelectionKind = 2 Then
+            For i = 0 To mLassoCount - 1
+                mLassoX(i) = mLassoX(i) + dx
+                mLassoY(i) = mLassoY(i) + dy
+            Next
+        End If
+        CountSelection
+    End Sub
+
+    ' One DOM overlay irrespective of pixel count, and no JavaScript needed.
+    Private Sub UpdateSelectionOverlay(ByVal force As Boolean)
+        If mSelectionOverlay Is Nothing Then Exit Sub
+        Dim temporary As Boolean, kind As Long
+        temporary = mDragging And (mDragMode = DRAG_SELECT_RECT Or mDragMode = DRAG_SELECT_LASSO)
+        If Not temporary And (mSelectionCount = 0 Or mSelectionLayer <> mLayer) Then
+            mSelectionOverlay.Properties.style.display = "none"
+            Exit Sub
+        End If
+        If Not force And GetTickCount64() - mLastOverlayTick < 35 Then Exit Sub
+        mLastOverlayTick = GetTickCount64()
+        kind = mSelectionKind
+        If temporary Then
+            If mDragMode = DRAG_SELECT_RECT Then kind = 1 Else kind = 2
+        End If
+        Dim x0 As Long, x1 As Long, y0 As Long, y1 As Long
+        If temporary Then
+            x0 = MinInt(mStartX, mLastX): x1 = MaxInt(mStartX, mLastX)
+            y0 = MinInt(mStartY, mLastY): y1 = MaxInt(mStartY, mLastY)
+        Else
+            x0 = mSelX0: x1 = mSelX1: y0 = mSelY0: y1 = mSelY1
+        End If
+        With mSelectionOverlay.Properties.style
+            .display = "block"
+            .transform = "none"
+        End With
+        Dim dx As Long, dy As Long
+        If mDragging And mDragMode = DRAG_MOVE Then
+            dx = mMoveDx: dy = mMoveDy
+        End If
+        If kind = 1 Then
+            mSelectionOverlay.Properties.className = "ico-selection-rect"
+            With mSelectionOverlay.Properties.style
+                ' A dark static outline + CSS-animated white/dark ants.
+                ' The ::before edge sits on the SAME integer-pixel bounds
+                ' as the selection overlay and does not intercept clicks.
+                .backgroundImage = "none"
+                .backgroundColor = "rgba(48, 148, 255, 0.15)"
+                .border = "none"
+                .outline = "2px solid #0a1220"
+                .left = (x0 * mZoom) & "px"
+                .top = (y0 * mZoom) & "px"
+                .width = ((x1 - x0 + 1) * mZoom) & "px"
+                .height = ((y1 - y0 + 1) * mZoom) & "px"
+                .transform = "translate(" & (dx * mZoom) & "px," & (dy * mZoom) & "px)"
+            End With
+        Else
+            mSelectionOverlay.Properties.className = "ico-selection-lasso"
+            Dim svg As String, pathData As String, i As Long
+            Dim n As Long, fullSize As Long
+            n = IconSize(mLayer): fullSize = n * mZoom
+            pathData = ""
+            For i = 0 To mLassoCount - 1
+                If i = 0 Then pathData = "M" Else pathData = pathData & " L"
+                pathData = pathData & ((mLassoX(i) + 0.5) * mZoom) & "," & _
+                                          ((mLassoY(i) + 0.5) * mZoom)
+            Next
+            If Not temporary And mLassoCount > 1 Then pathData = pathData & " Z"
+            ' Two paths make lasso edges legible on both black and white
+            ' pixels: a heavier dark silhouette underneath white dashes.
+            ' The translucent fill also separates selected pixels from grid.
+            svg = "<svg xmlns='http://www.w3.org/2000/svg' width='" & fullSize & _
+                  "' height='" & fullSize & "' viewBox='0 0 " & fullSize & " " & fullSize & "'>" & _
+                  "<path d='" & pathData & "' fill='#3094ff' fill-opacity='0.15' stroke='#0a1220' stroke-width='5' stroke-linejoin='round' stroke-linecap='round'/>" & _
+                  "<path d='" & pathData & "' fill='none' stroke='#ffffff' stroke-width='2.5' stroke-dasharray='7 4' stroke-linejoin='round' stroke-linecap='round'>" & _
+                  "<animate attributeName='stroke-dashoffset' from='0' to='-11' dur='0.7s' repeatCount='indefinite'/></path>" & _
+                  "</svg>"
+            Dim bytes() As Byte
+            bytes = StrConv(svg, vbFromUnicode)
+            With mSelectionOverlay.Properties.style
+                .border = "none"
+                .outline = "none"
+                .backgroundColor = "transparent"
+                .left = "0px": .top = "0px"
+                .width = fullSize & "px": .height = fullSize & "px"
+                .backgroundImage = "url('data:image/svg+xml;base64," & ToBase64(bytes) & "')"
+                .backgroundSize = "100% 100%"
+                .transform = "translate(" & (dx * mZoom) & "px," & (dy * mZoom) & "px)"
+            End With
+        End If
+    End Sub
+
+    Private Sub CanvasDown(ByVal eventInfo As HtmlEventProperties)
+        mCanvasDownHandled = False
+        If mInvalid Or Not mReady Then
+            SetStatus "Cannot draw: ICO data is not ready."
+            Exit Sub
+        End If
+        If mTool = TOOL_NONE Then
+            SetStatus "Select a drawing tool from the toolbox first."
+            Exit Sub
+        End If
+        Dim mouseButton As Variant
+        mouseButton = Empty
+        On Error Resume Next
+        mouseButton = eventInfo.button
+        If Err.Number <> 0 Then mouseButton = Empty
+        Err.Clear
+        On Error GoTo 0
+        mMouseButton = 0
+        If IsNumeric(mouseButton) Then mMouseButton = CLng(mouseButton)
+        If mMouseButton <> 0 And mMouseButton <> 2 Then Exit Sub
+        mButtonMask = 1
+        If mMouseButton = 2 Then mButtonMask = 2
+        If mDragging Then EndStroke
+        Dim x As Long, y As Long
+        If Not CanvasXY(eventInfo, x, y) Then Exit Sub
+        mCanvasDownHandled = True
+        mStrokeColor = CurrentColor()
+        If mMouseButton = 2 Then mStrokeColor = BackgroundColor()
+        If mTool = TOOL_PICKER Then
+            Dim picked As Long
+            picked = mPixels(mLayer * ICON_SLOT + y * IconSize(mLayer) + x)
+            If mMouseButton = 2 Then mEditingBackground = True
+            SetEditingColor picked
+            SetStatus "Picked colour at " & x & "," & y
+            Exit Sub
+        End If
+
+        mDragMode = DRAG_PAINT
+        If mTool = TOOL_SELECT_RECT Or mTool = TOOL_LASSO Then
+            If mSelectionCount > 0 And mSelectionLayer = mLayer And SelectionHit(x, y) Then
+                mDragMode = DRAG_MOVE
+            ElseIf mTool = TOOL_SELECT_RECT Then
+                mDragMode = DRAG_SELECT_RECT
+            Else
+                mDragMode = DRAG_SELECT_LASSO
+            End If
+        End If
+        mDragging = True
+        mStrokeChanged = False
+        mStartX = x: mStartY = y
+        mLastX = x: mLastY = y
+        mHaveDragAnchor = False
+        mMoveDx = 0: mMoveDy = 0
+        Dim cx As Double, cy As Double
+        If MouseClientXY(eventInfo, cx, cy) Then
+            mDownClientX = cx: mDownClientY = cy
+            Dim u As Variant, v As Variant
+            u = Empty: v = Empty
+            On Error Resume Next
+            u = eventInfo.offsetX: v = eventInfo.offsetY
+            If Err.Number <> 0 Then u = Empty: v = Empty
+            Err.Clear
+            If Not IsNumeric(u) Or Not IsNumeric(v) Then
+                u = eventInfo.layerX: v = eventInfo.layerY
+                If Err.Number <> 0 Then u = Empty: v = Empty
+            End If
+            Err.Clear
+            On Error GoTo 0
+            If IsNumeric(u) And IsNumeric(v) Then
+                mDownOffsetX = CDbl(u): mDownOffsetY = CDbl(v)
+                mHaveDragAnchor = True
+            End If
+        End If
+
+        If mDragMode = DRAG_SELECT_RECT Or mDragMode = DRAG_SELECT_LASSO Then
+            ClearSelection
+            If mDragMode = DRAG_SELECT_LASSO Then
+                ReDim mLassoX(0 To 65535)
+                ReDim mLassoY(0 To 65535)
+                mLassoCount = 0
+                AddLassoPoint x, y
+            End If
+            UpdateSelectionOverlay True
+            Exit Sub
+        End If
+
+        BeginStrokeSnapshot
+        If mDragMode = DRAG_MOVE Then
+            Dim modifier As Variant
+            modifier = Empty
+            On Error Resume Next
+            modifier = eventInfo.ctrlKey
+            Err.Clear
+            On Error GoTo 0
+            mMoveCopy = (mMouseButton = 2)
+            If Not IsEmpty(modifier) Then
+                If CBool(modifier) Then mMoveCopy = True
+            End If
+            UpdateSelectionOverlay True
+            Exit Sub
+        End If
+
+        Select Case mTool
+            Case TOOL_PENCIL: Plot x, y, mStrokeColor
+            Case TOOL_ERASER: Plot x, y, 0
+            Case TOOL_FILL
+                FloodFill x, y, mStrokeColor
+                EndStroke
+                Exit Sub
+            Case TOOL_REPLACE
+                ReplaceExactColour x, y, mStrokeColor
+                EndStroke
+                Exit Sub
+            Case Else
+                If IsPreviewTool() Then PreviewShape True
+        End Select
+        If mBitmapDirty Then PaintBitmap False, False
+    End Sub
+
+    Private Sub CanvasClick(ByVal eventInfo As HtmlEventProperties)
+        If mCanvasDownHandled Then
+            mCanvasDownHandled = False
+            If mDragging Then EndStroke
+            Exit Sub
+        End If
+        CanvasDown eventInfo
+        If mDragging Then EndStroke
+    End Sub
+
+    Private Function IsPreviewTool() As Boolean
+        Select Case mTool
+            Case TOOL_LINE, TOOL_RECT, TOOL_ELLIPSE, TOOL_FILLED_RECT, TOOL_FILLED_ELLIPSE, TOOL_GRADIENT
+                Return True
+        End Select
+    End Function
+
+    Private Sub PreviewShape(ByVal force As Boolean)
+        If Not mStrokeBaseValid Then Exit Sub
+        If Not force And IconSize(mLayer) >= 128 Then
+            If GetTickCount64() - mLastBitmapTick < 50 Then Exit Sub
+        End If
+        RestoreStrokeBase
+        mStrokeChanged = False
+        Select Case mTool
+            Case TOOL_LINE: DrawLine mStartX, mStartY, mLastX, mLastY, mStrokeColor
+            Case TOOL_RECT: DrawRect mStartX, mStartY, mLastX, mLastY, mStrokeColor
+            Case TOOL_ELLIPSE: DrawEllipse mStartX, mStartY, mLastX, mLastY, mStrokeColor
+            Case TOOL_FILLED_RECT: DrawFilledRect mStartX, mStartY, mLastX, mLastY, mStrokeColor
+            Case TOOL_FILLED_ELLIPSE: DrawFilledEllipse mStartX, mStartY, mLastX, mLastY, mStrokeColor
+            Case TOOL_GRADIENT: DrawGradient mStartX, mStartY, mLastX, mLastY
+        End Select
+        PaintBitmap True, False
+    End Sub
+
+    Private Sub DesignerMouseMove(ByVal eventInfo As HtmlEventProperties)
+        If Not mDragging Then Exit Sub
+        Dim buttons As Variant
+        buttons = Empty
+        On Error Resume Next
+        buttons = eventInfo.buttons
+        If Err.Number <> 0 Then buttons = Empty
+        Err.Clear
+        On Error GoTo 0
+        If IsNumeric(buttons) Then
+            If (CLng(buttons) And mButtonMask) = 0 Then
+                EndStroke
+                Exit Sub
+            End If
+        End If
+        Dim x As Long, y As Long, outside As Boolean
+        If mHaveDragAnchor Then
+            If Not DragXY(eventInfo, x, y, outside) Then Exit Sub
+        Else
+            If Not CanvasXY(eventInfo, x, y) Then Exit Sub
+        End If
+        If x = mLastX And y = mLastY Then Exit Sub
+        Select Case mDragMode
+            Case DRAG_SELECT_RECT
+                mLastX = x: mLastY = y
+                UpdateSelectionOverlay False
+                Exit Sub
+            Case DRAG_SELECT_LASSO
+                AddLassoPoint x, y
+                mLastX = x: mLastY = y
+                UpdateSelectionOverlay False
+                Exit Sub
+            Case DRAG_MOVE
+                mLastX = x: mLastY = y
+                ApplySelectionMove (x - mStartX), (y - mStartY), False
+                Exit Sub
+        End Select
+        Select Case mTool
+            Case TOOL_PENCIL: DrawLine mLastX, mLastY, x, y, mStrokeColor
+            Case TOOL_ERASER: DrawLine mLastX, mLastY, x, y, 0
+        End Select
+        mLastX = x: mLastY = y
+        If IsPreviewTool() Then
+            PreviewShape False
+        ElseIf mBitmapDirty Then
+            PaintBitmap False, False
+        End If
+    End Sub
+
+    Private Sub DesignerMouseUp(ByVal eventInfo As HtmlEventProperties)
+        If Not mDragging Then Exit Sub
+        Dim x As Long, y As Long, outside As Boolean
+        Dim gotPosition As Boolean
+        If mHaveDragAnchor Then
+            gotPosition = DragXY(eventInfo, x, y, outside)
+        Else
+            gotPosition = CanvasXY(eventInfo, x, y)
+        End If
+        If gotPosition Then
+            If mDragMode = DRAG_PAINT Then
+                If mTool = TOOL_PENCIL Then
+                    DrawLine mLastX, mLastY, x, y, mStrokeColor
+                ElseIf mTool = TOOL_ERASER Then
+                    DrawLine mLastX, mLastY, x, y, 0
+                End If
+            ElseIf mDragMode = DRAG_SELECT_LASSO Then
+                AddLassoPoint x, y
+            End If
+            mLastX = x: mLastY = y
+        End If
+        EndStroke
+    End Sub
+
+    Private Sub EndStroke()
+        If Not mDragging Then Exit Sub
+        If mDragMode = DRAG_SELECT_RECT Or mDragMode = DRAG_SELECT_LASSO Then
+            If mDragMode = DRAG_SELECT_RECT Then
+                MakeRectSelection mStartX, mStartY, mLastX, mLastY
+            Else
+                MakeLassoSelection
+            End If
+            mDragging = False: mHaveDragAnchor = False
+            UpdateSelectionOverlay True
+            SetStatus mSelectionCount & " pixels selected. Drag to move; Ctrl+drag to copy."
+            Exit Sub
+        End If
+        If mDragMode = DRAG_MOVE Then
+            ApplySelectionMove (mLastX - mStartX), (mLastY - mStartY), True
+        ElseIf IsPreviewTool() Then
+            PreviewShape True
+        End If
+        mDragging = False
+        mHaveDragAnchor = False
+        If mStrokeChanged Then
+            Dim savedFrame As Variant
+            savedFrame = mStrokeBase
+            PushUndoFrame mLayer, savedFrame
+            IncludeLayer mLayer
+            If mDragMode = DRAG_MOVE Then TranslateSelectionMask mMoveDx, mMoveDy
+            RefreshDisplay
+            CommitEdit
+        Else
+            UpdateSelectionOverlay True
+            SetStatus "No pixel changes."
+        End If
+        mStrokeBaseValid = False
+    End Sub
+
+    Private Sub CommitEdit()
+        If mInvalid Then Exit Sub
+        Dim ico() As Byte
+        Dim restoredSavedBytes As Boolean
+        On Error GoTo CommitFailed
+        restoredSavedBytes = IsAtSavedPixels()
+        If restoredSavedBytes Then
+            ' Critical: reconstructing the bitmap with EncodeIco would often
+            ' change its bytes, even after a complete Undo.  Preserve EXACT
+            ' imported/saved bytes, including noncanonical ICO frame headers.
+            If mSavedRawLength > 0 Then
+                ico = mSavedRaw
+            Else
+                Erase ico   ' Original document had zero bytes.
+            End If
+        Else
+            ico = EncodeIco(mPixels, mIncludedMask)
+        End If
+        mLastWritten = ico
+        mHasLastWritten = True
+        mPushing = True
+        DesignerHostSite.SetFileData ico
+        mPushing = False
+        If restoredSavedBytes Then
+            SetStatus "Restored exact saved ICO bytes."
+        Else
+            SetStatus "Updated " & IconSize(mLayer) & "×" & IconSize(mLayer) & " image — save project to keep changes."
+        End If
+        Exit Sub
+CommitFailed:
+        mPushing = False
+        SetStatus "Unable to write ICO data: " & Err.Description
+    End Sub
+
+    Private Sub UndoClick(ByVal eventInfo As HtmlEventProperties)
+        If mDragging Then EndStroke
+        If mUndoCount = 0 Then
+            SetStatus "Nothing to undo."
+            Exit Sub
+        End If
+        mUndoHead = (mUndoHead + HISTORY_LIMIT - 1) Mod HISTORY_LIMIT
+        Dim scope As Long
+        scope = mUndoScopes(mUndoHead)
+        PushRedoCurrent scope
+        ClearSelection
+        RestoreSnapshot scope, mUndoFrames(mUndoHead)
+        mIncludedMask = mUndoMasks(mUndoHead)
+        mWasLoadedFromICO = mUndoLoaded(mUndoHead)
+        mUndoFrames(mUndoHead) = Empty
+        mUndoCount = mUndoCount - 1
+        If scope >= 0 And scope <> mLayer Then
+            ChooseLayer scope
+        Else
+            RefreshDisplay
+        End If
+        CommitEdit
+    End Sub
+
+    Private Sub RedoClick(ByVal eventInfo As HtmlEventProperties)
+        If mDragging Then EndStroke
+        If mRedoCount = 0 Then
+            SetStatus "Nothing to redo."
+            Exit Sub
+        End If
+        mRedoHead = (mRedoHead + HISTORY_LIMIT - 1) Mod HISTORY_LIMIT
+        Dim scope As Long
+        scope = mRedoScopes(mRedoHead)
+        ' Do not clear the redo stack when pushing a snapshot for Redo.
+        mUndoFrames(mUndoHead) = Snapshot(scope)
+        mUndoScopes(mUndoHead) = scope
+        mUndoMasks(mUndoHead) = mIncludedMask
+        mUndoLoaded(mUndoHead) = mWasLoadedFromICO
+        mUndoHead = (mUndoHead + 1) Mod HISTORY_LIMIT
+        If mUndoCount < HISTORY_LIMIT Then mUndoCount = mUndoCount + 1
+        ClearSelection
+        RestoreSnapshot scope, mRedoFrames(mRedoHead)
+        mIncludedMask = mRedoMasks(mRedoHead)
+        mWasLoadedFromICO = mRedoLoaded(mRedoHead)
+        mRedoFrames(mRedoHead) = Empty
+        mRedoCount = mRedoCount - 1
+        If scope >= 0 And scope <> mLayer Then
+            ChooseLayer scope
+        Else
+            RefreshDisplay
+        End If
+        CommitEdit
+    End Sub
+
+    ' --- Compact Tools dropdown: operations are native twinBASIC callbacks --
+    Private Sub AddMenuOption(ByVal textLabel As String, ByVal value As String)
+        With mToolsMenu.ChildDomElements.Add("ico-opt-" & value, "option")
+            .Properties.value = value
+            .Properties.innerText = textLabel
+            If Len(value) = 0 Then
+                ' Selected placeholder: visible when closed, hidden in list.
+                .Properties.disabled = True
+                .Properties.hidden = True
+                .Properties.style.display = "none"
+            End If
+        End With
+    End Sub
+
+    Private Sub BuildToolsMenu()
+        AddMenuOption "Tools", ""
+        AddMenuOption "Copy to all", "copyAll"
+        AddMenuOption "Flip horizontal", "flipH"
+        AddMenuOption "Flip vertical", "flipV"
+        AddMenuOption "Rotate 90° clockwise", "rotateCW"
+        AddMenuOption "Rotate 90° anticlockwise", "rotateCCW"
+        AddMenuOption "Shift left 1 pixel", "shiftL"
+        AddMenuOption "Shift right 1 pixel", "shiftR"
+        AddMenuOption "Shift up 1 pixel", "shiftU"
+        AddMenuOption "Shift down 1 pixel", "shiftD"
+        AddMenuOption "Invert RGB (keep alpha)", "invert"
+        AddMenuOption "Delete selected pixels", "deleteSelection"
+        AddMenuOption "Duplicate selection +1,+1", "duplicateSelection"
+        AddMenuOption "Deselect", "deselect"
+        AddMenuOption "Resample from 16×16", "resample0"
+        AddMenuOption "Resample from 24×24", "resample1"
+        AddMenuOption "Resample from 32×32", "resample2"
+        AddMenuOption "Resample from 48×48", "resample3"
+        AddMenuOption "Resample from 64×64", "resample4"
+        AddMenuOption "Resample from 128×128", "resample5"
+        AddMenuOption "Resample from 256×256", "resample6"
+        mToolsMenu.Properties.value = ""
+    End Sub
+
+    Private Sub ToolsMenuChanged(ByVal eventInfo As HtmlEventProperties)
+        Dim operation As String
+        operation = CStr(mToolsMenu.Properties.value)
+        mToolsMenu.Properties.value = ""  ' Permit repeated same operation.
+        If Len(operation) = 0 Then Exit Sub
+        If mDragging Then EndStroke
+        If mInvalid Or Not mReady Then
+            SetStatus "Cannot modify invalid icon."
+            Exit Sub
+        End If
+        Select Case operation
+            Case "copyAll": CopyAllClick eventInfo
+            Case "deleteSelection": DeleteSelectedPixels
+            Case "duplicateSelection": DuplicateSelection
+            Case "deselect"
+                ClearSelection
+                SetStatus "Selection cleared."
+            Case Else
+                If Left$(operation, 8) = "resample" Then
+                    ResampleCurrentFrom CLng(Right$(operation, 1))
+                Else
+                    TransformCurrent operation
+                End If
+        End Select
+    End Sub
+
+    ' Delete removes pixels in the active selection (one undo step).
+    ' The canvas is keyboard-focusable; keydown bubbles to ico-root.
+    ' The guard prevents Delete inside hex, colour and dropdown fields from
+    ' unexpectedly changing the bitmap.
+    Private Sub DesignerKeyDown(ByVal eventInfo As HtmlEventProperties)
+        Dim keyName As String, targetTag As String
+        Dim keyCode As Variant
+        keyName = "": targetTag = "": keyCode = Empty
+        On Error Resume Next
+        keyName = CStr(eventInfo.key)
+        If Err.Number <> 0 Then keyName = ""
+        Err.Clear
+        If keyName = "" Then
+            keyCode = eventInfo.keyCode
+            If Err.Number <> 0 Then keyCode = Empty
+        End If
+        Err.Clear
+        targetTag = UCase$(CStr(eventInfo.target.tagName))
+        If Err.Number <> 0 Then targetTag = ""
+        Err.Clear
+        On Error GoTo 0
+        If keyName <> "Delete" And keyName <> "Del" Then
+            If Not IsNumeric(keyCode) Then Exit Sub
+            If CLng(keyCode) <> 46 Then Exit Sub
+        End If
+        Select Case targetTag
+            Case "INPUT", "TEXTAREA", "SELECT", "OPTION", "BUTTON"
+                Exit Sub
+        End Select
+        If mInvalid Or Not mReady Then Exit Sub
+        If mSelectionCount = 0 Or mSelectionLayer <> mLayer Then Exit Sub
+        If mDragging Then EndStroke
+        DeleteSelectedPixels
+    End Sub
+
+    Private Sub DeleteSelectedPixels()
+        If mSelectionCount = 0 Or mSelectionLayer <> mLayer Then
+            SetStatus "Select pixels before using Delete selection."
+            Exit Sub
+        End If
+        Dim i As Long, base As Long, n As Long, changed As Boolean
+        base = mLayer * ICON_SLOT: n = IconSize(mLayer)
+        For i = 0 To n * n - 1
+            If mSelectionMask(i) <> 0 Then
+                If mPixels(base + i) <> 0 Then changed = True
+            End If
+        Next
+        If Not changed Then Exit Sub
+        PushUndoCurrent mLayer
+        For i = 0 To n * n - 1
+            If mSelectionMask(i) <> 0 Then mPixels(base + i) = 0
+        Next
+        IncludeLayer mLayer
+        mBitmapDirty = True
+        RefreshDisplay
+        CommitEdit
+        SetStatus "Deleted selected pixels."
+    End Sub
+
+    Private Sub DuplicateSelection()
+        If mSelectionCount = 0 Or mSelectionLayer <> mLayer Then
+            SetStatus "Select pixels before duplicating."
+            Exit Sub
+        End If
+        BeginStrokeSnapshot
+        mStrokeChanged = False
+        mMoveCopy = True
+        ApplySelectionMove 1, 1, True
+        If mStrokeChanged Then
+            Dim oldFrame As Variant
+            oldFrame = mStrokeBase
+            PushUndoFrame mLayer, oldFrame
+            IncludeLayer mLayer
+            TranslateSelectionMask mMoveDx, mMoveDy
+            RefreshDisplay
+            CommitEdit
+            SetStatus "Duplicated selected pixels."
+        End If
+        mStrokeBaseValid = False
+    End Sub
+
+    Private Sub TransformCurrent(ByVal operation As String)
+        Dim n As Long, base As Long, x As Long, y As Long, i As Long
+        Dim xx As Long, yy As Long, value As Long, changed As Boolean
+        Dim before() As Long, after() As Long
+        n = IconSize(mLayer): base = mLayer * ICON_SLOT
+        ReDim before(0 To n * n - 1): ReDim after(0 To n * n - 1)
+        For i = 0 To n * n - 1
+            before(i) = mPixels(base + i)
+        Next
+        For y = 0 To n - 1
+            For x = 0 To n - 1
+                xx = x: yy = y
+                If operation = "invert" Then
+                    value = before(y * n + x)
+                    If AlphaOf(value) <> 0 Then
+                        after(y * n + x) = PackARGB(AlphaOf(value), _
+                            255 - RedOf(value), 255 - GreenOf(value), 255 - BlueOf(value))
+                    Else
+                        after(y * n + x) = value
+                    End If
+                Else
+                    Select Case operation
+                        Case "flipH": xx = n - 1 - x
+                        Case "flipV": yy = n - 1 - y
+                        Case "rotateCW": xx = y: yy = n - 1 - x
+                        Case "rotateCCW": xx = n - 1 - y: yy = x
+                        Case "shiftL": xx = x + 1
+                        Case "shiftR": xx = x - 1
+                        Case "shiftU": yy = y + 1
+                        Case "shiftD": yy = y - 1
+                        Case Else
+                            SetStatus "Unknown operation: " & operation
+                            Exit Sub
+                    End Select
+                    If xx >= 0 And yy >= 0 And xx < n And yy < n Then
+                        after(y * n + x) = before(yy * n + xx)
+                    Else
+                        after(y * n + x) = 0  ' Shift exposes transparent edge pixels.
+                    End If
+                End If
+            Next
+        Next
+        For i = 0 To n * n - 1
+            If before(i) <> after(i) Then changed = True: Exit For
+        Next
+        If Not changed Then
+            SetStatus "No changes from " & operation & "."
+            Exit Sub
+        End If
+        PushUndoCurrent mLayer
+        ClearSelection
+        For i = 0 To n * n - 1
+            mPixels(base + i) = after(i)
+        Next
+        IncludeLayer mLayer
+        mBitmapDirty = True
+        RefreshDisplay
+        CommitEdit
+        SetStatus "Applied " & operation & "."
+    End Sub
+
+    ' Premultiplied-alpha bilinear interpolation prevents dark halos on
+    ' transparent edges.  The source must be a real included resolution.
+    Private Sub ResampleCurrentFrom(ByVal sourceLayer As Long)
+        If sourceLayer < 0 Or sourceLayer >= ICON_LAYERS Then Exit Sub
+        If sourceLayer = mLayer Then
+            SetStatus "Choose a different source resolution."
+            Exit Sub
+        End If
+        If Not HasIncludedLayer(sourceLayer) Then
+            SetStatus "Source " & IconSize(sourceLayer) & "×" & IconSize(sourceLayer) & _
+                      " is not included in this ICO."
+            Exit Sub
+        End If
+        Dim srcN As Long, dstN As Long, srcBase As Long, dstBase As Long
+        Dim x As Long, y As Long, x0 As Long, x1 As Long, y0 As Long, y1 As Long
+        Dim px As Double, py As Double, tx As Double, ty As Double
+        Dim w As Double, a As Double, wa As Double, wr As Double, wg As Double, wb As Double
+        Dim ix As Long, iy As Long, srcColor As Long, result As Long, i As Long
+        Dim after() As Long, changed As Boolean
+        srcN = IconSize(sourceLayer): dstN = IconSize(mLayer)
+        srcBase = sourceLayer * ICON_SLOT: dstBase = mLayer * ICON_SLOT
+        ReDim after(0 To dstN * dstN - 1)
+        For y = 0 To dstN - 1
+            py = (y + 0.5) * srcN / CDbl(dstN) - 0.5
+            If py < 0 Then py = 0
+            If py > srcN - 1 Then py = srcN - 1
+            y0 = CLng(Fix(py)): y1 = MinInt(srcN - 1, y0 + 1): ty = py - y0
+            For x = 0 To dstN - 1
+                px = (x + 0.5) * srcN / CDbl(dstN) - 0.5
+                If px < 0 Then px = 0
+                If px > srcN - 1 Then px = srcN - 1
+                x0 = CLng(Fix(px)): x1 = MinInt(srcN - 1, x0 + 1): tx = px - x0
+                wa = 0#: wr = 0#: wg = 0#: wb = 0#
+                For iy = 0 To 1
+                    For ix = 0 To 1
+                        If ix = 0 Then
+                            w = 1# - tx
+                        Else
+                            w = tx
+                        End If
+                        If iy = 0 Then w = w * (1# - ty) Else w = w * ty
+                        If ix = 0 Then
+                            If iy = 0 Then
+                                srcColor = mPixels(srcBase + y0 * srcN + x0)
+                            Else
+                                srcColor = mPixels(srcBase + y1 * srcN + x0)
+                            End If
+                        Else
+                            If iy = 0 Then
+                                srcColor = mPixels(srcBase + y0 * srcN + x1)
+                            Else
+                                srcColor = mPixels(srcBase + y1 * srcN + x1)
+                            End If
+                        End If
+                        a = w * AlphaOf(srcColor)
+                        wa = wa + a
+                        wr = wr + a * RedOf(srcColor)
+                        wg = wg + a * GreenOf(srcColor)
+                        wb = wb + a * BlueOf(srcColor)
+                    Next
+                Next
+                result = 0
+                If wa > 0.00001 Then
+                    result = PackARGB(CLng(wa), CLng(wr / wa), CLng(wg / wa), CLng(wb / wa))
+                End If
+                after(y * dstN + x) = result
+            Next
+        Next
+        For i = 0 To dstN * dstN - 1
+            If after(i) <> mPixels(dstBase + i) Then changed = True: Exit For
+        Next
+        If Not changed And HasIncludedLayer(mLayer) Then
+            SetStatus "Current size already matches the resampled result."
+            Exit Sub
+        End If
+        PushUndoCurrent mLayer
+        ClearSelection
+        For i = 0 To dstN * dstN - 1
+            mPixels(dstBase + i) = after(i)
+        Next
+        IncludeLayer mLayer
+        mBitmapDirty = True
+        RefreshDisplay
+        CommitEdit
+        SetStatus "Resampled " & IconSize(sourceLayer) & "×" & IconSize(sourceLayer) & _
+                  " into " & dstN & "×" & dstN & " (one undo step)."
+    End Sub
+
+    Private Sub ClearClick(ByVal eventInfo As HtmlEventProperties)
+        If mDragging Then EndStroke
+        If mInvalid Then
+            SetStatus "Cannot clear unsupported ICO. Use New first."
+            Exit Sub
+        End If
+        Dim i As Long, base As Long, count As Long, anyPixels As Boolean
+        base = mLayer * ICON_SLOT
+        count = IconSize(mLayer) * IconSize(mLayer)
+        For i = 0 To count - 1
+            If mPixels(base + i) <> 0 Then anyPixels = True: Exit For
+        Next
+        If Not anyPixels And HasIncludedLayer(mLayer) Then
+            SetStatus "Current image is already clear."
+            Exit Sub
+        End If
+        PushUndoCurrent mLayer
+        ClearSelection
+        For i = 0 To count - 1
+            mPixels(base + i) = 0
+        Next
+        IncludeLayer mLayer
+        mBitmapDirty = True
+        RefreshDisplay
+        CommitEdit
+    End Sub
+
+    Private Sub NewClick(ByVal eventInfo As HtmlEventProperties)
+        ' Confirm before changing *anything* in the icon document.
+        ' Host.ShowMessageBox returns 0 for Yes (as per the Host API).
+        ' Any other response, including dismissal, cancels the operation.
+        If Addin.Host.ShowMessageBox( _
+                "Create a new blank icon?" & vbCrLf & vbCrLf & _
+                "This will discard the current icon and its undo/redo history.", _
+                "yes|no", "ICO Designer") <> 0 Then
+            SetStatus "New icon cancelled."
+            Exit Sub
+        End If
+
+        If mDragging Then EndStroke
+        ResetHistory
+        ClearSelection
+        ReDim mPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
+        ReDim mSourceWidth(0 To ICON_LAYERS - 1)
+        ReDim mSourceHeight(0 To ICON_LAYERS - 1)
+        mWasLoadedFromICO = False
+        mIncludedMask = LayerBit(mLayer) ' One valid blank frame, not seven.
+        mInvalid = False
+        mReady = True
+        mBitmapDirty = True
+        mStrokeBaseValid = False
+        Trace "new icon confirmed"
+        RefreshDisplay
+        CommitEdit
+        SetStatus "New blank icon created. Previous history was discarded."
+    End Sub
+
+    Private Sub CopyAllClick(ByVal eventInfo As HtmlEventProperties)
+        If mDragging Then EndStroke
+        If mInvalid Then
+            SetStatus "Cannot copy unsupported ICO. Use New first."
+            Exit Sub
+        End If
+        PushUndoCurrent -1
+        ClearSelection
+        Dim source() As Long
+        Dim srcN As Long, destN As Long
+        Dim i As Long, x As Long, y As Long, base As Long
+        srcN = IconSize(mLayer)
+        ReDim source(0 To srcN * srcN - 1)
+        base = mLayer * ICON_SLOT
+        For i = 0 To UBound(source)
+            source(i) = mPixels(base + i)
+        Next
+        For i = 0 To ICON_LAYERS - 1
+            destN = IconSize(i)
+            base = i * ICON_SLOT
+            For y = 0 To destN - 1
+                For x = 0 To destN - 1
+                    mPixels(base + y * destN + x) = _
+                        source(((y * srcN) \ destN) * srcN + ((x * srcN) \ destN))
+                Next
+            Next
+        Next
+        mIncludedMask = (2 ^ ICON_LAYERS) - 1 ' Explicit Copy to All includes all sizes.
+        mBitmapDirty = True
+        RefreshDisplay
+        CommitEdit
+        SetStatus "Copied current image to all seven resolutions (one undo step)."
+    End Sub
+End Class

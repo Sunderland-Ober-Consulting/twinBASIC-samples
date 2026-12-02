@@ -1,0 +1,39 @@
+Private Class Animal
+    Protected _name As String
+    Protected _dob As Date  ' date of birth
+
+    Public Event Spoke(ByVal sound As String)
+
+    Public Sub New(name As String, dob As Date)
+        _name = name
+        _dob = dob
+    End Sub
+
+    Public Property Get Name() As String
+        Name = _name
+    End Property
+
+    Public Property Get DOB() As Date
+        DOB = _dob
+    End Property
+
+    ' Age in whole years based on DOB and today's date
+    Public Function AgeYears() As Long
+        Dim y As Long
+        y = DateDiff("yyyy", _dob, Date)
+        If DateSerial(Year(Date), Month(_dob), Day(_dob)) > Date Then y = y - 1
+        AgeYears = y
+    End Function
+
+    Public Sub Speak()
+        Dim s As String
+        s = GetSound()
+        RaiseEvent Spoke(s)
+        Debug.Print _name & " says: " & s
+    End Sub
+
+    ' --- Overridable hook for derived classes ---
+    Protected Overridable Function GetSound() As String
+        GetSound = ""
+    End Function
+End Class

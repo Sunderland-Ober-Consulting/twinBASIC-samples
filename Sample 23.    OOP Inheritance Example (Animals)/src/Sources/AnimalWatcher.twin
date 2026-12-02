@@ -1,0 +1,17 @@
+Private Class AnimalWatcher
+    Public WithEvents D As Dog
+    Public WithEvents C As Cat
+
+    Public Sub New(d As Dog, c As Cat)
+        Set Me.D = d
+        Set Me.C = c
+    End Sub
+    
+    Private Sub D_Spoke(ByVal sound As String)
+        Debug.Print "[Watcher] Dog spoke: " ; sound
+    End Sub
+
+    Private Sub C_Spoke(ByVal sound As String)
+        Debug.Print "[Watcher] Cat spoke: " ; sound
+    End Sub
+End Class

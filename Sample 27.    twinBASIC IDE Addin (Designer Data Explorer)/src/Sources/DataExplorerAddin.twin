@@ -1,0 +1,36 @@
+[COMCreatable(False)]
+Class DataExplorerAddin
+    Implements AddIn
+
+    Public WithEvents Host As Host
+    Public WithEvents AddMenu As MenuEntry
+
+    Public Sub New(ByVal IDE As Host)
+        Set Me.Host = IDE
+    End Sub
+
+    Private Property Get AddIn_Name() As String
+        Return "Data Explorer"
+    End Property
+
+    Public Function DataIconSvg() As String
+        Return "<svg xmlns=""http://www.w3.org/2000/svg"" viewBox=""0 0 16 16""><rect x=""2"" y=""2"" width=""12"" height=""12"" fill=""none"" stroke=""#238BE6""/><path d=""M2 6h12M2 10h12M6 2v12M10 2v12"" stroke=""#238BE6""/></svg>"
+    End Function
+    
+    Private Sub Host_OnProjectLoaded()
+        Host.Designers.Register "Data Explorer", ".tbdata", New DataExplorerFactory(Me), IsDefault:=True, IconData:=DataIconSvg()
+
+        Host.Menus.ProjectExplorerAddMenu.AddEntry()        ' splitter
+        Set AddMenu = Host.Menus.ProjectExplorerAddMenu.AddEntry("Add DATA EXPLORER (.tbdata)", IconData:=DataIconSvg())
+
+    End Sub
+
+    Private Sub AddMenu_Click()
+        On Error GoTo Canceled
+        Dim uri As String = Host.ProjectExplorer.AddFileUI("tbdata", "MyTable", "")
+        Host.ActiveEditors.Open("twinbasic:" & uri)
+        Exit Sub
+    Canceled:
+    End Sub
+
+End Class

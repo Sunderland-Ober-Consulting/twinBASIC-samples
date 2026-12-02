@@ -1,0 +1,89 @@
+{
+	"configuration.inherits": "Defaults",
+	"project.appTitle": "tbDataExplorerAddin",
+	"project.buildPath": "${AppData}\\twinBASIC\\addins\\${Architecture}\\${ProjectName}.${FileExtension}",
+	"project.buildType": "Standard DLL",
+	"project.description": "tbDataExplorerAddin",
+	"project.exportPathIsV2": true,
+	"project.id": "{EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA00}",
+	"project.largeAddressAware": true,
+	"project.name": "tbDataExplorerAddin",
+	"project.optionExplicit": true,
+	"project.references": [
+		{
+			"id": "{00020430-0000-0000-C000-000000000046}",
+			"lcid": 0,
+			"name": "OLE Automation",
+			"path32": "C:\\Windows\\SysWOW64\\stdole2.tlb",
+			"path64": "C:\\Windows\\System32\\stdole2.tlb",
+			"symbolId": "stdole",
+			"versionMajor": 2,
+			"versionMinor": 0
+		},
+		{
+			"id": "{99DEC38C-75F6-4488-8EE7-2D52D83881D2}",
+			"isCompilerPackage": true,
+			"licence": "MIT",
+			"name": "[COMPILER PACKAGE] twinBASIC - IDE Extensibility Package",
+			"path32": "",
+			"path64": "",
+			"publisher": "TWINBASIC-COMPILER",
+			"symbolId": "tbIDE",
+			"versionBuild": 0,
+			"versionMajor": 0,
+			"versionMinor": 0,
+			"versionRevision": 1
+		},
+		{
+			"autoCtlExt": true,
+			"id": "{B691E011-1797-432E-907A-4D8C69339129}",
+			"lcid": 0,
+			"name": "Microsoft ActiveX Data Objects 6.0 Library",
+			"path32": "C:\\Program Files (x86)\\Common Files\\System\\ado\\msado60.tlb",
+			"path64": "C:\\Program Files\\Common Files\\System\\ado\\msado60.tlb",
+			"symbolId": "ADODB",
+			"versionMajor": 6,
+			"versionMinor": 0
+		},
+		{
+			"autoCtlExt": true,
+			"id": "{B6D18003-5F93-49A0-A060-AB1A5F4C5B3B}",
+			"licence": "MIT",
+			"name": "[IMPORTED] VBA-JSON library by Tim Hall",
+			"path32": "/Packages/VBA_JSON",
+			"path64": "/Packages/VBA_JSON",
+			"publishedDate": "16-NOV-2026",
+			"publishedTime": "16:17:18",
+			"publisher": "WaynePhillipsEA",
+			"symbolId": "VBA_JSON",
+			"versionBuild": "1",
+			"versionMajor": "2",
+			"versionMinor": "3",
+			"versionRevision": "2"
+		},
+		{
+			"autoCtlExt": true,
+			"id": "{F50B82D0-DCAB-43FE-9631-11959D4A4728}",
+			"isCompilerPackage": true,
+			"licence": "MIT",
+			"name": "[COMPILER PACKAGE] twinBASIC - VB Compatibility Package (Forms)",
+			"path32": "",
+			"path64": "",
+			"publisher": "TWINBASIC-COMPILER",
+			"symbolId": "VB",
+			"versionBuild": 0,
+			"versionMajor": 0,
+			"versionMinor": 0,
+			"versionRevision": 31
+		}
+	],
+	"project.settingsVersion": 1,
+	"project.warnings": {
+		"errors": [],
+		"hints": [],
+		"ignored": [],
+		"info": [],
+		"warnings": []
+	},
+	"runtime.useUnicodeStandardLibrary": true
+}

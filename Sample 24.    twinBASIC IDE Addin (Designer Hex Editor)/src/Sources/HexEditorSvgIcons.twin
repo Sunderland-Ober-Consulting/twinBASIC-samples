@@ -1,0 +1,25 @@
+' Self-contained, transparent SVG icons
+Module HexEditorSvgIcons
+    ' FIXME move these into resources
+    Public Function HexUndoIconCss() As String
+        Return "url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaW" & _
+               "xsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNOSA1IDQgMTB" & _
+               "sNSA1TTQgMTBoMTBhNiA2IDAgMCAxIDAgMTJoLTIiLz48L3N2Zz4=')"
+    End Function
+
+    Public Function HexRedoIconCss() As String
+        Return "url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaW" & _
+               "xsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJtMTUgNSA1IDU" & _
+               "tNSA1bTUtNUgxMGE2IDYgMCAwIDAgMCAxMmgyIi8+PC9zdmc+')"
+    End Function
+
+    Public Function HexGoIconCss() As String
+        Return "url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaW" & _
+               "xsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSIxMSIgY3k" & _
+               "9IjExIiByPSI4Ii8+PHBhdGggZD0ibTEwIDggNSAzLTUgM3pNMTcgMTdsNCA0Ii8+PC9zdmc+')"
+    End Function
+
+    Public Function HexFileTypeSvg() As String
+        Return "<svg xmlns=""http://www.w3.org/2000/svg"" width=""32"" height=""32"" viewBox=""0 0 32 32""><path d=""M7 2.5h12l6 6V27.5c0 1.1-.9 2-2 2h-15c-1.1 0-2-.9-2-2v-23c0-1.1.9-2 2-2"" fill=""#edf3fb"" stroke=""#355477"" stroke-width=""1.5""/><path d=""M19 3v5c0 1 .9 1.5 2 1.5h4"" fill=""#c8d9ef"" stroke=""#355477"" stroke-width=""1.2""/><rect x=""9"" y=""12"" width=""14.5"" height=""13"" rx=""2"" fill=""#284a6d""/><g fill=""#9edaf5"" font-family=""monospace"" font-weight=""bold"" font-size=""6.7""><text x=""10.2"" y=""17.7"">4D</text><text x=""10.2"" y=""23.2"">5A</text></g><path d=""M20 13v11"" stroke=""#7596b7"" stroke-width=""1""/></svg>"
+    End Function
+End Module

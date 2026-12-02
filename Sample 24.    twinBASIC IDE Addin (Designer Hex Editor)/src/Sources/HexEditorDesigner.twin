@@ -1,0 +1,2240 @@
+[COMCreatable(False)]
+Class HexEditorDesigner
+    Implements Designer
+
+    Private Const BUILD_ID As String = "v19-search-validation-flat-highlights-20261112"
+    Private Const DEFAULT_BYTES_PER_ROW As Long = 16
+    Private Const VISIBLE_ROWS As Long = 48
+    Private Const ROW_HEIGHT As Long = 22
+    Private Const MAX_SCROLL_PIXELS As Double = 6000000#
+    Private Const MAX_PASTE_BYTES As Long = 4194304
+    Private Const MAX_COPY_BYTES As Long = 1048576
+
+    Public DesignerHostSite As DesignerHost
+    Private Addin As HexEditorAddin
+    Private mBuffer As HexEditorBuffer
+    Private mBuilt As Boolean
+    Private mReady As Boolean
+    Private mPushing As Boolean
+    Private mHasLastWritten As Boolean
+    Private mLastWritten() As Byte
+    Private mCursor As Long                ' byte boundary, 0 through file length
+    Private mAnchor As Long
+    Private mSelStart As Long
+    Private mSelEnd As Long                ' exclusive
+    Private mSelecting As Boolean
+    Private mAsciiMode As Boolean
+    Private mInsertMode As Boolean
+    Private mShowAsciiDots As Boolean
+    Private mPendingNibble As Long         ' -1 = no half-byte waiting
+    Private mCaretNibble As Long           ' 0=first hex digit, 1=second hex digit
+    Private mMouseNibble As Long           ' nibble hit by the last mouse event
+    Private mAppendGroupStart As Long      ' -1 unless composing a terminal HEX group
+    Private mAppendOriginalCount As Long   ' already-present bytes in that group
+    Private mPreparedGroupStart As Long    ' zero-filled EOF bytes currently being typed
+    Private mPreparedGroupEnd As Long      ' exclusive end of those new bytes
+    Private mSearchEditing As Boolean     ' search/replace input owns keyboard events
+    Private mOffsetEditing As Boolean
+    Private mEditorFocused As Boolean       ' true only while the grid owns editing focus
+    Private mTypingGroup As Long
+    Private mFirstRow As Long
+    Private mCachedRowCount As Long
+    Private mLastRenderedWindowRows As Long
+    Private mLastCountedFileSize As Long
+    Private mLastCountedWidth As Long
+    Private mScrollPixels As Double        ' physical height, capped for very large documents
+    Private mTopPixels As Double
+    Private mUpdatingViewport As Boolean
+    Private mBytesPerRow As Long          ' 1, 2, 4, 8, 16, 32, 64
+    Private mGroupBytes As Long           ' 1/2/4/8, contiguous values
+    Private mStatusMessage As String
+
+    Private mRoot As HtmlElement
+    Private mScroll As HtmlElement
+    Private mScrollBar As HtmlElement
+    Private mScrollTrack As HtmlElement
+    Private mHead As HtmlElement
+    Private mHeadInner As HtmlElement
+    Private mRowSizeMenu As HtmlElement
+    Private mGroupMenu As HtmlElement
+    Private mVirtual As HtmlElement
+    Private mTopSpacer As HtmlElement
+    Private mBottomSpacer As HtmlElement
+    Private mRows As HtmlElement
+    Private mStatus As HtmlElement
+    Private mOffsetInput As HtmlElement
+    Private mFindInput As HtmlElement
+    Private mReplaceInput As HtmlElement
+    Private mFindKind As HtmlElement
+    Private mToolsMenu As HtmlElement
+    Private mAsciiDotsOption As HtmlElement
+    Private mSearchPanel As HtmlElement
+    Private mReplaceButton As HtmlElement
+    Private mInsertButton As HtmlElement
+
+    Public Sub New(ByVal Addin As HexEditorAddin)
+        Set Me.Addin = Addin
+        Set mBuffer = New HexEditorBuffer
+        mPendingNibble = -1
+        mCaretNibble = 0
+        mAppendGroupStart = -1
+        mPreparedGroupStart = -1
+        mPreparedGroupEnd = -1
+        mTypingGroup = 1
+        mCachedRowCount = 1
+        mLastCountedFileSize = -1
+        mLastCountedWidth = -1
+        mBytesPerRow = DEFAULT_BYTES_PER_ROW
+        mGroupBytes = 1
+        mShowAsciiDots = True
+        mStatusMessage = "Opening binary document..."
+    End Sub
+    
+    Private Sub Designer_OnAttached(ByVal DesignerHost As DesignerHost)
+        Trace "Designer_OnAttached"
+        Set DesignerHostSite = DesignerHost
+        BuildUI
+    End Sub
+
+    Private Sub Designer_OnActivated()
+        If mReady Then
+            RefreshViewport True
+        Else
+            UpdateStatus
+        End If
+        ' Only editing modes in the native toolbox: this designer uses none.
+        ' Click the HEX/ASCII column to choose its editing mode; only INS/OVR uses the header.
+        On Error Resume Next
+        DesignerHostSite.Toolbox.Clear
+        On Error GoTo 0
+    End Sub
+
+    Private Sub Designer_OnDeactivated()
+        mSelecting = False
+        SetGridFocus False
+        Call BreakTyping()
+    End Sub
+
+    Private Sub Designer_OnContentEdited(ByVal value As String)
+        ' The canonical document is the byte buffer, never HTML serialization.
+    End Sub
+
+    Private Sub Designer_OnFileDataChanged(ByRef byteData() As Byte)
+        If mPushing Then Exit Sub
+        If mHasLastWritten Then
+            If ArraysEqual(byteData, mLastWritten) Then
+                ' An echo is not an external reload: never reset scroll or
+                ' clear the history just because SetFileData was acknowledged.
+                If mBuilt Then RefreshViewport True
+                Exit Sub
+            End If
+        End If
+        mBuffer.Load byteData
+        mReady = True
+        mCursor = 0: mAnchor = 0: mSelStart = 0: mSelEnd = 0
+        mSelecting = False: mPendingNibble = -1: mCaretNibble = 0
+        mAppendGroupStart = -1: mAppendOriginalCount = 0
+        mPreparedGroupStart = -1: mPreparedGroupEnd = -1
+        mSearchEditing = False
+        SetGridFocus False
+        mFirstRow = 0: mTypingGroup = 1: mHasLastWritten = False
+        mStatusMessage = "Ready. Click HEX or ASCII bytes to edit; Tools has Find/Replace."
+        Trace BUILD_ID & " is loaded"
+        RefreshViewport True
+        Trace "Viewport loaded: bytes=" & CStr(mBuffer.Length) & _
+            ", rows=" & CStr(mCachedRowCount) & ", width=" & CStr(mBytesPerRow) & _
+            ", scrollHeight=" & CStr(Fix(mScrollPixels))
+    End Sub
+
+    Private Sub Designer_OnSaveCompleted()
+        If Not mReady Then Exit Sub
+        ' A save is a history boundary: subsequent typing must not amend an
+        ' earlier action and accidentally skip the newly saved byte state.
+        Call BreakTyping()
+        mBuffer.SaveBaseline
+        mStatusMessage = "Saved."
+        ' Repaint changed-byte markers against the new saved baseline.
+        RenderRows
+    End Sub
+
+    Private Sub Designer_OnClosing()
+        mSelecting = False
+        SetGridFocus False
+    End Sub
+
+    Private Sub Designer_OnClosed()
+        mBuilt = False
+        mSelecting = False
+        mEditorFocused = False
+        mSearchEditing = False
+        Set mRoot = Nothing
+        Set mScroll = Nothing
+        Set mScrollBar = Nothing: Set mScrollTrack = Nothing
+        Set mVirtual = Nothing
+        Set mTopSpacer = Nothing: Set mBottomSpacer = Nothing
+        Set mRows = Nothing
+        Set mHead = Nothing: Set mHeadInner = Nothing
+        Set mRowSizeMenu = Nothing: Set mGroupMenu = Nothing
+        Set mAsciiDotsOption = Nothing
+    End Sub
+
+    Private Function ArrayCount(ByRef bytes() As Byte) As Long
+        On Error GoTo NoData
+        Return UBound(bytes) - LBound(bytes) + 1
+NoData:
+        Return 0
+    End Function
+
+    Private Function ArraysEqual(ByRef a() As Byte, ByRef b() As Byte) As Boolean
+        Dim i As Long, count As Long
+        count = ArrayCount(a)
+        If count <> ArrayCount(b) Then Exit Function
+        For i = 0 To count - 1
+            If a(i) <> b(i) Then Exit Function
+        Next
+        Return True
+    End Function
+
+    Private Function HexOffset(ByVal position As Long) As String
+        Return Right$("00000000" & Hex$(position), 8)
+    End Function
+
+    Private Function MinLong(ByVal a As Long, ByVal b As Long) As Long
+        If a < b Then Return a
+        Return b
+    End Function
+
+    Private Function MaxLong(ByVal a As Long, ByVal b As Long) As Long
+        If a > b Then Return a
+        Return b
+    End Function
+
+    Private Sub BreakTyping()
+        mPendingNibble = -1
+        mAppendGroupStart = -1
+        mAppendOriginalCount = 0
+        mPreparedGroupStart = -1
+        mPreparedGroupEnd = -1
+        If mTypingGroup >= 2000000000 Then mTypingGroup = 0
+        mTypingGroup = mTypingGroup + 1
+    End Sub
+
+    Private Sub Trace(ByVal message As String)
+        ' Use the same native debug-console facility as ICO Designer v31.
+        On Error Resume Next
+        Addin.Host.DebugConsole.PrintText "[Hex Editor] " & message
+        On Error GoTo 0
+    End Sub
+
+    Private Sub SetMessage(ByVal message As String)
+        mStatusMessage = message
+        UpdateStatus
+    End Sub
+
+    Private Sub UpdateStatus()
+        If mStatus Is Nothing Then Exit Sub
+        If Not mReady Then
+            mStatus.Properties.innerText = mStatusMessage
+            Exit Sub
+        End If
+        Dim s As String, modeName As String
+        modeName = "HEX"
+        If mAsciiMode Then modeName = "ASCII"
+        If mInsertMode Then
+            modeName = modeName & " / INS"
+        Else
+            modeName = modeName & " / OVR"
+        End If
+        If mBuilt And Not mOffsetEditing Then
+            mOffsetInput.Properties.value = HexOffset(mCursor)
+        End If
+        s = "Selected " & CStr(mSelEnd - mSelStart) & "  |  " & _
+            "Size " & Format$(mBuffer.Length, "#,##0") & " B  |  " & _
+            CStr(mBytesPerRow) & " B/row · " & GroupName() & "  |  " & _
+            modeName & "  |  Undo " & mBuffer.UndoCount & _
+            "  Redo " & mBuffer.RedoCount
+        If mPendingNibble >= 0 Then s = s & "  |  Low hex digit pending"
+        If Len(mStatusMessage) > 0 Then s = s & "  —  " & mStatusMessage
+        mStatus.Properties.innerText = s
+    End Sub
+
+    Private Sub AddButton(ByVal parent As HtmlElement, ByVal id As String, _
+                          ByVal label As String, ByVal callback As LongPtr)
+        With parent.ChildDomElements.Add(id, "button")
+            .Properties.type = "button"
+            .Properties.innerText = label
+            .AddEventListener "click", callback
+        End With
+    End Sub
+
+    Private Sub AddIconButton(ByVal parent As HtmlElement, ByVal id As String, _
+                              ByVal label As String, ByVal callback As LongPtr)
+        With parent.ChildDomElements.Add(id, "button")
+            .Properties.type = "button"
+            .Properties.className = "hex-icon-button"
+            .Properties.title = label
+            .AddEventListener "click", callback
+        End With
+    End Sub
+
+    Private Sub AddOption(ByVal parent As HtmlElement, ByVal id As String, _
+                          ByVal value As String, ByVal caption As String)
+        With parent.ChildDomElements.Add(id, "option")
+            .Properties.value = value
+            .Properties.innerText = caption
+        End With
+    End Sub
+
+    Private Sub BuildUI()
+        On Error GoTo Failed
+        mBuilt = False
+        mTopPixels = 0#
+        mLastRenderedWindowRows = 0
+        mOffsetEditing = False
+        mSearchEditing = False
+        mEditorFocused = False
+        DesignerHostSite.RootDomElement.Properties.innerHTML = ""
+        Set mRoot = Nothing
+        Set mScroll = Nothing: Set mRows = Nothing: Set mStatus = Nothing
+        Set mScrollBar = Nothing: Set mScrollTrack = Nothing
+        Set mVirtual = Nothing: Set mOffsetInput = Nothing
+        Set mTopSpacer = Nothing: Set mBottomSpacer = Nothing
+        Set mFindInput = Nothing: Set mReplaceInput = Nothing
+        Set mFindKind = Nothing: Set mToolsMenu = Nothing
+        Set mAsciiDotsOption = Nothing
+        Set mSearchPanel = Nothing: Set mReplaceButton = Nothing
+        Set mInsertButton = Nothing
+        Set mHead = Nothing: Set mHeadInner = Nothing
+        Set mRowSizeMenu = Nothing: Set mGroupMenu = Nothing
+        Dim css As String
+        ' Selection bridges are drawn with pseudo-elements so they never
+        ' change the measured width of hex slots. Never put a VB comment
+        ' inside the multiline CSS string concatenation below.
+        css = _
+            "#hex-root{height:100%;min-height:0;display:flex;flex-direction:column;box-sizing:border-box;" & _
+            "font:13px Segoe UI,Arial,sans-serif;background:var(--themeAddinBackColor,#1b1c27);" & _
+            "color:var(--themeAddinForeColor,#e8edf5);overflow:hidden;}" & _
+            "#hex-root *{box-sizing:border-box;}" & _
+            "#hex-toolbar{min-height:50px;display:flex;align-items:center;gap:12px;padding:5px 12px;flex:none;" & _
+            "background:var(--themeAddinPanelBackColor,#292e3c);border-bottom:1px solid var(--themeAddinBorderColor,#4d5465);}" & _
+            "#hex-toolbar .hex-brand{font-size:17px;font-weight:600;letter-spacing:.2px;white-space:nowrap;flex:none;}" & _
+            "#hex-toolbar .hex-actions{min-width:0;flex:1;margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:5px;white-space:nowrap;overflow-x:auto;}" & _
+            "#hex-toolbar .hex-actions button,#hex-toolbar .hex-actions select{min-height:32px;flex:none;}" & _
+            "#hex-toolbar .hex-divider{height:22px;width:1px;margin:0 2px;background:var(--themeAddinBorderColor,#555);}" & _
+            "#hex-root button,#hex-root input,#hex-root select{font:12px Segoe UI,Arial,sans-serif;" & _
+            "height:32px;color:var(--themeAddinForeColor,#edf2fb);background:var(--themeAddinControlBackColor,#353b4f);" & _
+            "border:1px solid var(--themeAddinBorderColor,#596177);border-radius:5px;}" & _
+            "#hex-root button{cursor:pointer;padding:0 9px;white-space:nowrap;}" & _
+            "#hex-root button:focus-visible,#hex-root input:focus-visible,#hex-root select:focus-visible,#hex-scroll:focus-visible" & _
+            "{outline:2px solid var(--themeAddinAccentBackColor,#58a8ef);outline-offset:-1px;}" & _
+            "#hex-root button:hover{border-color:var(--themeAddinAccentBackColor,#5e93cc);}" & _
+            "#hex-root button.active{color:var(--themeAddinAccentForeColor,#fff);" & _
+            "background:var(--themeAddinAccentBackColor,#3573b2);border-color:var(--themeAddinAccentBackColor,#3573b2);}" & _
+            "#hex-root input{padding:0 7px;min-width:0;}" & _
+            "#hex-offset-entry{width:90px;height:22px!important;padding:0 5px!important;font:10pt Consolas,monospace!important;}" & _
+            "#hex-search-panel{display:none;align-items:center;gap:6px;flex-wrap:wrap;" & _
+            "padding:6px 9px;background:var(--themeAddinPanelBackColor,#292e3c);" & _
+            "border-bottom:1px solid var(--themeAddinBorderColor,#4d5465);}" & _
+            "#hex-search-entry{width:210px;}#hex-replace-entry{width:180px;}" & _
+            "#hex-root input.hex-invalid{background:rgba(180,36,54,.18)!important;" & _
+            "border-color:#ed5d70!important;box-shadow:inset 0 0 0 1px rgba(237,93,112,.50);}" & _
+            "#hex-find-kind{width:146px;padding:0 4px;}#hex-tools{width:89px;padding:0 4px;}" & _
+            "#hex-root .hex-icon-button{height:32px;width:32px;min-width:32px;padding:0;display:inline-flex;justify-content:center;align-items:center;flex:none;}" & _
+            "#hex-root .hex-icon-button::before{content:'';display:block;width:20px;height:20px;" & _
+            "background:currentColor;-webkit-mask-size:contain;mask-size:contain;" & _
+            "-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;}" & _
+            "#hex-column-head{flex:none;display:block;white-space:pre;overflow:hidden;" & _
+            "height:27px;padding:0;border-bottom:1px solid var(--themeAddinBorderColor,#4d5465);" & _
+            "font:10pt Consolas,'Courier New',monospace;color:var(--themeAddinSecondaryForeColor,#adbdd0);" & _
+            "background:var(--themeAddinPanelBackColor,#292e3c);}" & _
+            "#hex-column-head-inner{display:flex;align-items:center;height:100%;width:max-content;}" & _
+            "#hex-column-head .hex-offset{width:9ch;margin-right:2ch;flex:none;padding-left:5px;" & _
+            "background:transparent;}" & _
+            ".hex-header-bytes{display:inline-block;flex:none;white-space:nowrap;}" & _
+            ".hex-head-slot{display:inline-block;width:2ch;}" & _
+            ".hex-head-slot.hex-group-start{width:3ch;padding-left:1ch;}" & _
+            "#hex-column-head .hex-header-ascii{margin-left:2ch;}" & _
+            "#hex-viewport{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden;}" & _
+            "#hex-scroll{position:relative;overflow-x:auto;overflow-y:hidden;flex:1;min-width:0;min-height:0;" & _
+            "overflow-anchor:none;overscroll-behavior:contain;scroll-behavior:auto;" & _
+            "font:10pt Consolas,'Courier New',monospace;line-height:22px;}" & _
+            "#hex-y-scroll{flex:none;width:17px;min-width:17px;overflow-y:scroll;overflow-x:hidden;" & _
+            "min-height:0;overscroll-behavior:contain;scroll-behavior:auto;" & _
+            "scrollbar-color:var(--themeAddinBorderColor,#555) var(--themeAddinPanelBackColor,#292e3c);}" & _
+            "#hex-y-track{width:1px;height:0;pointer-events:none;}" & _
+            "#hex-virtual{position:relative;min-width:100%;}" & _
+            "#hex-visible{position:relative;padding:0;outline:none;min-width:100%;}" & _
+            ".hex-spacer{display:block;height:0;min-height:0;pointer-events:none;}" & _
+            ".hex-row{display:flex;height:22px;align-items:center;white-space:pre;line-height:22px;width:max-content;min-width:100%;}" & _
+            ".hex-row.alt{background:rgba(128,128,128,.01);}" & _
+            ".hex-row .hex-offset{width:9ch;margin-right:2ch;flex:none;padding-left:5px;" & _
+            "color:var(--themeAddinSecondaryForeColor,#aeb9c8);user-select:text;-webkit-user-select:text;" & _
+            "cursor:text;background:rgba(125,140,158,.085);border-radius:2px;}" & _
+            ".hex-bytes{display:inline-block;flex:none;white-space:nowrap;}" & _
+            ".hex-ascii{margin-left:2ch;white-space:pre;}" & _
+            ".hex-slot{display:inline-block;position:relative;width:2ch;white-space:pre;vertical-align:middle;cursor:text;}" & _
+            ".hex-slot.hex-group-start{width:3ch;padding-left:1ch;}" & _
+            ".hex-cell{display:inline-block;position:relative;width:2ch;height:22px;line-height:22px;" & _
+            "padding:0;margin:0;cursor:text;user-select:none;-webkit-user-select:none;}" & _
+            ".hex-a-cell{display:inline-block;position:relative;width:1ch;height:22px;line-height:22px;" & _
+            "padding:0;margin:0;white-space:pre;cursor:text;user-select:none;-webkit-user-select:none;}" & _
+            ".hex-a-cell.hex-empty{pointer-events:none;background:transparent;}" & _
+            ".hex-cell.changed,.hex-a-cell.changed{background:rgba(242,192,36,.27);border-radius:0;}" & _
+            ".hex-slot.changed-bridge::before{content:'';position:absolute;top:0;bottom:0;left:0;width:1ch;" & _
+            "background:rgba(242,192,36,.27);pointer-events:none;}" & _
+            ".hex-slot.selected-bridge::before,.hex-slot.current-bridge::before{" & _
+            "content:'';position:absolute;top:0;bottom:0;left:0;width:1ch;pointer-events:none;}" & _
+            ".hex-slot.selected-bridge::before{background:var(--themeAddinAccentBackColor,#3573b2);}" & _
+            ".hex-slot.current-bridge::before{background:rgba(68,143,224,.46);}" & _
+            ".hex-cell.selected,.hex-a-cell.selected{background:var(--themeAddinAccentBackColor,#3573b2);" & _
+            "color:var(--themeAddinAccentForeColor,#fff);}" & _
+            ".hex-cell.current,.hex-a-cell.current{background:rgba(68,143,224,.46);" & _
+            "color:var(--themeAddinForeColor,#f3f5fa);z-index:1;}" & _
+            ".hex-cell.current-start,.hex-a-cell.current-start{box-shadow:-3px 0px rgba(68, 143, 224, .46);" & _
+            "border-radius:2px 0 0 2px;}" & _
+            ".hex-cell.current-end,.hex-a-cell.current-end{box-shadow:3px 0 rgba(68, 143, 224, .46);" & _
+            "border-radius:0 2px 2px 0;}" & _
+            ".hex-cell.current-start.current-end,.hex-a-cell.current-start.current-end{" & _
+            "box-shadow:-3px 0px rgba(68, 143, 224, .46), 3px 0 rgba(68, 143, 224, .46);border-radius:2px;}" & _
+            ".hex-cell.caret::after,.hex-a-cell.caret::after{content:'';position:absolute;" & _
+            "top:3px;bottom:3px;left:0px;width:2px;background:var(--themeAddinForeColor,#f5f7fc);" & _
+            "box-shadow:0 0 1px rgba(0,0,0,.75);pointer-events:none;" & _
+            "animation:hex-caret-blink 1s steps(1,end) infinite;z-index:2;}" & _
+            ".hex-cell.caret-low::after{left:1ch;}" & _
+            "#hex-root:not(.hex-editor-focused) .hex-cell.caret::after," & _
+            "#hex-root:not(.hex-editor-focused) .hex-a-cell.caret::after{animation:none;opacity:0;}" & _
+            ".hex-cell.hex-eof,.hex-a-cell.hex-eof{outline:1px dashed var(--themeAddinBorderColor,#596177);" & _
+            "outline-offset:-1px;border-radius:2px;}" & _
+            "@keyframes hex-caret-blink{0%,49%{opacity:1;}50%,100%{opacity:0;}}" & _
+            "#hex-footer{flex:none;min-height:29px;padding:3px 12px;border-top:1px solid var(--themeAddinBorderColor,#4d5465);" & _
+            "color:var(--themeAddinSecondaryForeColor,#bcc8d7);background:var(--themeAddinPanelBackColor,#292e3c);" & _
+            "font-size:12px;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow-x:auto;}"
+        css = css & "#hex-undo::before{-webkit-mask-image:" & HexUndoIconCss() & ";mask-image:" & HexUndoIconCss() & ";}" & _
+                    "#hex-redo::before{-webkit-mask-image:" & HexRedoIconCss() & ";mask-image:" & HexRedoIconCss() & ";}" & _
+                    "#hex-offset-entry:focus{border-color:var(--themeAddinAccentBackColor,#5e93cc);}"
+        DesignerHostSite.ApplyCss css
+
+        Dim root As HtmlElement, header As HtmlElement, actions As HtmlElement
+        Dim head As HtmlElement, workspace As HtmlElement, pane As HtmlElement
+        With DesignerHostSite.RootDomElement
+            Set root = .ChildDomElements.Add("hex-root", "div")
+        End With
+        Set mRoot = root
+        mRoot.Properties.className = ""
+        With root
+            .AddEventListener "mousedown", AddressOf RootMouseDown
+            .AddEventListener "focusout", AddressOf RootFocusOut
+            .AddEventListener "keydown", AddressOf EditorKeyDown
+            .AddEventListener "mouseup", AddressOf EditorMouseUp
+            .AddEventListener "mousemove", AddressOf EditorMouseMove
+            Set header = .ChildDomElements.Add("hex-toolbar", "div")
+            Set mSearchPanel = .ChildDomElements.Add("hex-search-panel", "div")
+            Set head = .ChildDomElements.Add("hex-column-head", "div")
+            Set pane = .ChildDomElements.Add("hex-viewport", "div")
+            With .ChildDomElements.Add("hex-footer", "div")
+                With .ChildDomElements.Add("hex-status-offset-label", "span")
+                    .Properties.innerText = "Offset"
+                End With
+                Set mOffsetInput = .ChildDomElements.Add("hex-offset-entry", "input")
+                With mOffsetInput
+                    .Properties.type = "text"
+                    .Properties.value = "00000000"
+                    .Properties.title = "Enter a hexadecimal byte offset and press Enter"
+                    .AddEventListener "focus", AddressOf OffsetEntryFocus
+                    .AddEventListener "mousedown", AddressOf OffsetEntryFocus
+                    .AddEventListener "input", AddressOf OffsetEntryFocus
+                    .AddEventListener "blur", AddressOf OffsetEntryBlur
+                    .AddEventListener "keydown", AddressOf OffsetEntryKeyDown
+                End With
+                Set mStatus = .ChildDomElements.Add("hex-status", "span")
+            End With
+        End With
+        With header.ChildDomElements.Add("hex-brand", "span")
+            .Properties.className = "hex-brand"
+            .Properties.innerText = "Hex Editor"
+        End With
+        Set actions = header.ChildDomElements.Add("hex-toolbar-actions", "div")
+        actions.Properties.className = "hex-actions"
+        AddIconButton actions, "hex-undo", "Undo (Ctrl+Z)", AddressOf UndoClick
+        AddIconButton actions, "hex-redo", "Redo (Ctrl+Y)", AddressOf RedoClick
+        Set mInsertButton = actions.ChildDomElements.Add("hex-insert", "button")
+        With mInsertButton
+            .Properties.type = "button"
+            .Properties.title = "Toggle insert or overwrite mode (Insert key)"
+            .AddEventListener "click", AddressOf InsertClick
+        End With
+        Set mRowSizeMenu = actions.ChildDomElements.Add("hex-rowsize", "select")
+        With mRowSizeMenu
+            .Properties.title = "Bytes per row"
+            .AddEventListener "change", AddressOf RowSizeChanged
+        End With
+        AddOption mRowSizeMenu, "hex-row-1", "1", "1 B/row"
+        AddOption mRowSizeMenu, "hex-row-2", "2", "2 B/row"
+        AddOption mRowSizeMenu, "hex-row-4", "4", "4 B/row"
+        AddOption mRowSizeMenu, "hex-row-8", "8", "8 B/row"
+        AddOption mRowSizeMenu, "hex-row-16", "16", "16 B/row"
+        AddOption mRowSizeMenu, "hex-row-32", "32", "32 B/row"
+        AddOption mRowSizeMenu, "hex-row-64", "64", "64 B/row"
+        mRowSizeMenu.Properties.value = CStr(mBytesPerRow)
+        Set mGroupMenu = actions.ChildDomElements.Add("hex-group", "select")
+        With mGroupMenu
+            .Properties.title = "Contiguous hex value groups; does not change byte order"
+            .AddEventListener "change", AddressOf GroupChanged
+        End With
+        AddOption mGroupMenu, "hex-group-byte", "1", "Byte"
+        AddOption mGroupMenu, "hex-group-integer", "2", "Integer"
+        AddOption mGroupMenu, "hex-group-long", "4", "Long"
+        AddOption mGroupMenu, "hex-group-longlong", "8", "LongLong"
+        mGroupMenu.Properties.value = CStr(mGroupBytes)
+        Set mToolsMenu = actions.ChildDomElements.Add("hex-tools", "select")
+        With mToolsMenu
+            .Properties.title = "Find, replace, clipboard and selection commands"
+            .AddEventListener "change", AddressOf ToolsChanged
+        End With
+        AddOption mToolsMenu, "hex-tools-caption", "", "Tools"
+        ' Keep Tools as the closed-select caption, not an option in the menu.
+        With mToolsMenu.ChildDomElements.Item("hex-tools-caption")
+            .Properties.hidden = True
+        End With
+        AddOption mToolsMenu, "hex-tools-find", "find", "Find..."
+        AddOption mToolsMenu, "hex-tools-replace", "replace", "Replace..."
+        Set mAsciiDotsOption = mToolsMenu.ChildDomElements.Add("hex-tools-ascii-dots", "option")
+        With mAsciiDotsOption
+            .Properties.value = "dots"
+            If mShowAsciiDots Then
+                .Properties.innerText = "Hide ASCII dots"
+            Else
+                .Properties.innerText = "Show ASCII dots"
+            End If
+        End With
+        AddOption mToolsMenu, "hex-tools-copy", "copy", "Copy as hex"
+        AddOption mToolsMenu, "hex-tools-paste", "paste", "Paste"
+        AddOption mToolsMenu, "hex-tools-all", "all", "Select all"
+        AddOption mToolsMenu, "hex-tools-delete", "delete", "Delete selection"
+        mToolsMenu.Properties.value = ""
+
+        ' Search/replace commands live in this collapsible Tools panel, never
+        ' in the main toolbar. All events are handled by twinBASIC callbacks.
+        Set mFindKind = mSearchPanel.ChildDomElements.Add("hex-find-kind", "select")
+        AddOption mFindKind, "hex-kind-hex", "hex", "Hex bytes"
+        AddOption mFindKind, "hex-kind-ascii", "ascii", "ASCII text"
+        AddOption mFindKind, "hex-kind-utf16", "utf16", "Unicode (UTF-16)"
+        mFindKind.Properties.title = "Unicode uses UTF-16 little-endian bytes (no BOM)"
+        mFindKind.Properties.value = "hex"
+        mFindKind.AddEventListener "change", AddressOf SearchKindChanged
+        Set mFindInput = mSearchPanel.ChildDomElements.Add("hex-search-entry", "input")
+        With mFindInput
+            .Properties.type = "text"
+            .Properties.placeholder = "Find bytes / text"
+            .Properties.title = "Hex bytes, ASCII text, or UTF-16LE Unicode text"
+            .Properties.autofocus = True
+            .AddEventListener "focus", AddressOf SearchEntryFocus
+            .AddEventListener "mousedown", AddressOf SearchEntryFocus
+            .AddEventListener "input", AddressOf SearchEntryFocus
+            .AddEventListener "keydown", AddressOf SearchEntryKeyDown
+        End With
+        AddButton mSearchPanel, "hex-find-next", "Find next", AddressOf FindClick
+        Set mReplaceInput = mSearchPanel.ChildDomElements.Add("hex-replace-entry", "input")
+        With mReplaceInput
+            .Properties.type = "text"
+            .Properties.placeholder = "Replace with"
+            .AddEventListener "focus", AddressOf SearchEntryFocus
+            .AddEventListener "mousedown", AddressOf SearchEntryFocus
+            .AddEventListener "input", AddressOf SearchEntryFocus
+            .AddEventListener "keydown", AddressOf SearchEntryKeyDown
+        End With
+        Set mReplaceButton = mSearchPanel.ChildDomElements.Add("hex-replace-next", "button")
+        With mReplaceButton
+            .Properties.type = "button"
+            .Properties.innerText = "Replace"
+            .AddEventListener "click", AddressOf ReplaceClick
+        End With
+        AddButton mSearchPanel, "hex-search-close", "Close", AddressOf CloseSearchClick
+
+        Set mHead = head
+        Set mHeadInner = head.ChildDomElements.Add("hex-column-head-inner", "div")
+        Set workspace = pane.ChildDomElements.Add("hex-scroll", "div")
+        Set mScrollBar = pane.ChildDomElements.Add("hex-y-scroll", "div")
+        Set mScrollTrack = mScrollBar.ChildDomElements.Add("hex-y-track", "div")
+        mScrollBar.AddEventListener "scroll", AddressOf BarScroll
+        Set mScroll = workspace
+        With mScroll
+            .Properties.tabIndex = 0
+            .Properties.title = "Click HEX or ASCII to choose input; Shift+arrows selects; Ctrl+C/Ctrl+V uses that column."
+            .AddEventListener "scroll", AddressOf GridScroll
+            .AddEventListener "wheel", AddressOf GridWheel
+        End With
+        Set mVirtual = mScroll.ChildDomElements.Add("hex-virtual", "div")
+        Set mTopSpacer = mVirtual.ChildDomElements.Add("hex-spacer-before", "div")
+        mTopSpacer.Properties.className = "hex-spacer"
+        Set mRows = mVirtual.ChildDomElements.Add("hex-visible", "div")
+        With mRows
+            .Properties.tabIndex = 0
+            .AddEventListener "mousedown", AddressOf EditorMouseDown
+        End With
+        Set mBottomSpacer = mVirtual.ChildDomElements.Add("hex-spacer-after", "div")
+        mBottomSpacer.Properties.className = "hex-spacer"
+        mBuilt = True
+        UpdateColumnLayout
+        SyncModeButtons
+        UpdateStatus
+        Exit Sub
+Failed:
+        mBuilt = False
+        Trace "HexEditor BuildUI failed: " & Err.Number & " - " & Err.Description
+    End Sub
+
+    Private Sub SyncModeButtons()
+        If mInsertButton Is Nothing Then Exit Sub
+        If mInsertMode Then
+            mInsertButton.Properties.innerText = "Insert"
+            mInsertButton.Properties.className = "active"
+        Else
+            mInsertButton.Properties.innerText = "Overwrite"
+            mInsertButton.Properties.className = ""
+        End If
+    End Sub
+
+    Private Sub SetGridFocus(ByVal focused As Boolean)
+        mEditorFocused = focused
+        If mRoot Is Nothing Then Exit Sub
+        If focused Then
+            mRoot.Properties.className = "hex-editor-focused"
+        Else
+            mRoot.Properties.className = ""
+        End If
+    End Sub
+
+    Private Sub RootFocusOut(ByVal e As HtmlEventProperties)
+        ' Called when the browser moves focus to another panel/control.
+        ' CSS stops the animation without rebuilding the byte rows.
+        SetGridFocus False
+    End Sub
+
+    Private Sub RootMouseDown(ByVal e As HtmlEventProperties)
+        Dim id As String
+        id = ""
+        On Error Resume Next
+        id = CStr(e.target.id)
+        Err.Clear
+        On Error GoTo 0
+        If Left$(id, 9) = "hex-byte-" Or Left$(id, 9) = "hex-slot-" Or _
+           Left$(id, 11) = "ascii-byte-" Then Exit Sub
+        SetGridFocus False
+    End Sub
+
+    Private Function GroupName() As String
+        Select Case mGroupBytes
+            Case 2: Return "Integer"
+            Case 4: Return "Long"
+            Case 8: Return "LongLong"
+        End Select
+        Return "Byte"
+    End Function
+
+    Private Function HexColumnChars() As Long
+        ' Two digits per byte, with one separator after each completed
+        ' visual group.  File bytes 11 22 display as 2211 in Integer mode.
+        Return 2 * mBytesPerRow + (mBytesPerRow - 1) \ mGroupBytes
+    End Function
+
+    Private Function GroupGapClass(ByVal column As Long) As String
+        ' Put the inter-group gap INSIDE the next byte's wrapper.  The
+        ' gap is thus mouse-hit-testable and belongs to the next value.
+        If column > 0 And (column Mod mGroupBytes) = 0 Then
+            Return " hex-group-start"
+        End If
+        Return ""
+    End Function
+
+    ' Begin a left-to-right append session in the last partial value.
+    ' Keep any bytes that existed before appending in their original visual
+    ' positions. New bytes then appear to their RIGHT (including the blank EOF
+    ' slot), without a byte jumping to the left after its first hex digit.
+    ' Once a value is complete, the normal little-endian display resumes.
+    Private Sub BeginAppendGroup(ByVal at As Long)
+        Dim groupStart As Long, rowStart As Long, column As Long
+        rowStart = (at \ mBytesPerRow) * mBytesPerRow
+        column = at - rowStart
+        groupStart = rowStart + (column \ mGroupBytes) * mGroupBytes
+        If mAppendGroupStart <> groupStart Then
+            mAppendGroupStart = groupStart
+            mAppendOriginalCount = at - groupStart
+        End If
+    End Sub
+
+    Private Sub FinishAppendGroupIfComplete()
+        Dim groupCapacity As Long
+        If mAppendGroupStart < 0 Then Exit Sub
+        groupCapacity = MinLong(mGroupBytes, mBytesPerRow - (mAppendGroupStart Mod mBytesPerRow))
+        If mBuffer.Length >= mAppendGroupStart + groupCapacity Then
+            mAppendGroupStart = -1
+            mAppendOriginalCount = 0
+        End If
+    End Sub
+
+    ' File bytes are never reordered. Normal HEX groups are displayed in
+    ' little-endian order. During EOF typing, the already-visible prefix
+    ' remains fixed and newly appended bytes progress left-to-right.
+    Private Function DisplayByteOffset(ByVal rowNumber As Long, ByVal displayColumn As Long) As Long
+        Dim groupStart As Long, groupCapacity As Long, actualCount As Long
+        Dim rel As Long, baseOffset As Long, groupOffset As Long, prefixCount As Long
+        If displayColumn < 0 Or displayColumn >= mBytesPerRow Then Return -1
+        groupStart = (displayColumn \ mGroupBytes) * mGroupBytes
+        groupCapacity = MinLong(mGroupBytes, mBytesPerRow - groupStart)
+        baseOffset = rowNumber * mBytesPerRow
+        groupOffset = baseOffset + groupStart
+        actualCount = MaxLong(0, MinLong(groupCapacity, mBuffer.Length - groupOffset))
+        rel = displayColumn - groupStart
+        prefixCount = actualCount
+        If groupOffset = mAppendGroupStart Then prefixCount = MinLong(mAppendOriginalCount, actualCount)
+        If rel < prefixCount Then Return groupOffset + prefixCount - rel - 1
+        If rel < actualCount Then Return groupOffset + rel
+        If rel = actualCount And groupOffset + actualCount = mBuffer.Length Then
+            Return mBuffer.Length
+        End If
+        Return -1
+    End Function
+
+    Private Function HeaderByteColumn(ByVal displayColumn As Long) As Long
+        Dim groupStart As Long, groupCapacity As Long
+        groupStart = (displayColumn \ mGroupBytes) * mGroupBytes
+        groupCapacity = MinLong(mGroupBytes, mBytesPerRow - groupStart)
+        Return groupStart + groupCapacity - 1 - (displayColumn - groupStart)
+    End Function
+
+    Private Function VisualColumnOf(ByVal offset As Long) As Long
+        Dim baseOffset As Long, column As Long, groupStart As Long
+        Dim groupCount As Long, groupOffset As Long
+        baseOffset = (offset \ mBytesPerRow) * mBytesPerRow
+        column = offset - baseOffset
+        groupStart = (column \ mGroupBytes) * mGroupBytes
+        groupOffset = baseOffset + groupStart
+        groupCount = MaxLong(0, MinLong(MinLong(mGroupBytes, mBytesPerRow - groupStart), _
+                                               mBuffer.Length - groupOffset))
+        If offset = mBuffer.Length Then Return groupStart + groupCount
+        If groupOffset = mAppendGroupStart Then
+            If column - groupStart >= mAppendOriginalCount Then Return column
+            Return groupStart + mAppendOriginalCount - 1 - (column - groupStart)
+        End If
+        Return groupStart + groupCount - 1 - (column - groupStart)
+    End Function
+
+    Private Function NextVisualOffset(ByVal currentOffset As Long, ByVal direction As Long) As Long
+        Dim rowNumber As Long, visualColumn As Long, at As Long
+        rowNumber = currentOffset \ mBytesPerRow
+        visualColumn = VisualColumnOf(currentOffset) + direction
+        Do While rowNumber >= 0 And rowNumber < mCachedRowCount
+            If visualColumn < 0 Then
+                rowNumber = rowNumber - 1
+                visualColumn = mBytesPerRow - 1
+            ElseIf visualColumn >= mBytesPerRow Then
+                rowNumber = rowNumber + 1
+                visualColumn = 0
+            End If
+            If rowNumber < 0 Or rowNumber >= mCachedRowCount Then Exit Do
+            at = DisplayByteOffset(rowNumber, visualColumn)
+            If at >= 0 Then Return at
+            visualColumn = visualColumn + direction
+        Loop
+        Return currentOffset
+    End Function
+
+    Private Sub UpdateColumnLayout()
+        If Not mBuilt Then Exit Sub
+        Dim j As Long, html As String, minWidthChars As Long
+        html = "<span class='hex-offset'>&nbsp;</span>" & _
+               "<span class='hex-header-bytes' style='width:" & CStr(HexColumnChars()) & "ch'>"
+        For j = 0 To mBytesPerRow - 1
+            html = html & "<span class='hex-head-slot" & GroupGapClass(j) & "'>" & _
+                   Right$("0" & Hex$(HeaderByteColumn(j)), 2) & "</span>"
+        Next
+        html = html & "</span><span class='hex-header-ascii'>ASCII</span>"
+        mHeadInner.Properties.innerHTML = html
+        ' Offset gutter 9ch (includes 5px padding) + 2ch gap.
+        minWidthChars = 11 + HexColumnChars() + 2 + mBytesPerRow
+        mVirtual.Properties.style.minWidth = CStr(minWidthChars) & "ch"
+        mRows.Properties.style.minWidth = CStr(minWidthChars) & "ch"
+    End Sub
+
+    Private Sub RowSizeChanged(ByVal e As HtmlEventProperties)
+        Dim requested As Long
+        requested = CLng(mRowSizeMenu.Properties.value)
+        Select Case requested
+            Case 1, 2, 4, 8, 16, 32, 64
+            Case Else: Exit Sub
+        End Select
+        If mBytesPerRow = requested Then Exit Sub
+        Call BreakTyping()
+        mBytesPerRow = requested
+        UpdateColumnLayout
+        RefreshViewport True
+        EnsureCursorVisible
+        RenderRows
+    End Sub
+
+    Private Sub GroupChanged(ByVal e As HtmlEventProperties)
+        Dim requested As Long
+        requested = CLng(mGroupMenu.Properties.value)
+        Select Case requested
+            Case 1, 2, 4, 8
+            Case Else: Exit Sub
+        End Select
+        If mGroupBytes = requested Then Exit Sub
+        Call BreakTyping()
+        mGroupBytes = requested
+        UpdateColumnLayout
+        RenderRows
+    End Sub
+
+    Private Sub ShowSearchPanel(ByVal replacing As Boolean)
+        If mSearchPanel Is Nothing Then Exit Sub
+        Call BreakTyping()
+        mOffsetEditing = False
+        mSearchEditing = True
+        SetGridFocus False
+        mSearchPanel.Properties.style.display = "flex"
+        ValidateSearchInputs
+        If replacing Then
+            mReplaceInput.Properties.style.display = ""
+            mReplaceButton.Properties.style.display = ""
+        Else
+            mReplaceInput.Properties.style.display = "none"
+            mReplaceButton.Properties.style.display = "none"
+        End If
+        ' The input already has autofocus; request focus on every opening.
+        ' CallByName is guarded because not all IDE DOM bridges dispatch
+        ' JavaScript methods through their COM-extensible property bag.
+        On Error Resume Next
+        mFindInput.Properties.autofocus = True
+        CallByName mFindInput.Properties, "focus", vbMethod
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+
+    Private Sub HideSearchPanel()
+        If mSearchPanel Is Nothing Then Exit Sub
+        mSearchPanel.Properties.style.display = "none"
+        mSearchEditing = False
+    End Sub
+
+    Private Sub SearchEntryFocus(ByVal e As HtmlEventProperties)
+        ' The IDE sometimes gives the root a child input's keydown target.
+        ' Explicit search ownership prevents those characters editing bytes.
+        mSearchEditing = True
+        mOffsetEditing = False
+        SetGridFocus False
+        ValidateSearchInputs
+    End Sub
+
+    Private Sub SearchKindChanged(ByVal e As HtmlEventProperties)
+        ValidateSearchInputs
+    End Sub
+
+    Private Sub SearchEntryKeyDown(ByVal e As HtmlEventProperties)
+        Dim k As String, id As String
+        mSearchEditing = True
+        SetGridFocus False
+        k = "": id = ""
+        On Error Resume Next
+        k = CStr(e.key)
+        id = CStr(e.target.id)
+        e.stopPropagation
+        Err.Clear
+        On Error GoTo 0
+        If k = "Enter" Then
+            If id = "hex-replace-entry" Then
+                ReplaceClick e
+            Else
+                FindClick e
+            End If
+        ElseIf k = "Escape" Then
+            HideSearchPanel
+        Else
+            Exit Sub
+        End If
+        On Error Resume Next
+        e.preventDefault
+        On Error GoTo 0
+    End Sub
+
+    Private Sub CloseSearchClick(ByVal e As HtmlEventProperties)
+        HideSearchPanel
+    End Sub
+
+    Private Function EscapeCharacter(ByVal ch As Long) As String
+        Select Case ch
+            Case 38: Return "&amp;"
+            Case 60: Return "&lt;"
+            Case 62: Return "&gt;"
+            Case 34: Return "&quot;"
+            Case 39: Return "&#39;"
+            Case 32: Return "&nbsp;"
+            Case 33 To 126: Return Chr$(ch)
+        End Select
+        If mShowAsciiDots Then Return "."
+        Return "&nbsp;"
+    End Function
+
+    Private Function ChangedClass(ByVal at As Long) As String
+        If mBuffer.IsByteDifferentFromSaved(at) Then Return " changed"
+        Return ""
+    End Function
+
+    ' Selection is computed once per render, rather than performing divisions
+    ' and group arithmetic twice for every byte in a 64-byte row.
+    Private Function SelectedClass(ByVal at As Long, _
+                                   ByVal activeFirst As Long, _
+                                   ByVal activeLast As Long) As String
+        Dim s As String
+        ' A range selection is a single visual state: its caret byte and
+        ' any bytes in the active group use the SAME blue as every selected byte.
+        ' Reserve the darker current highlight for a collapsed selection only.
+        If mSelEnd > mSelStart Then
+            If at >= mSelStart And at < mSelEnd Then Return " selected"
+            Return ""
+        End If
+        If at >= activeFirst And at <= activeLast Then
+            s = " current"
+            If at = activeFirst Then s = s & " current-start"
+            If at = activeLast Then s = s & " current-end"
+        End If
+        Return s
+    End Function
+
+    Private Sub RenderRows()
+        If Not mBuilt Or Not mReady Then Exit Sub
+        Dim totalRows As Long, rowNo As Long, first As Long, limit As Long
+        Dim j As Long, at As Long, asciiAt As Long, value As Long, classNames As String
+        Dim html As String, hexPart As String, asciiPart As String
+        Dim hexClass As String, asciiClass As String, slotClass As String
+        Dim eofHexClass As String, eofAsciiClass As String
+        Dim activeFirst As Long, activeLast As Long, activeCount As Long
+        Dim activeRow As Long, previousAt As Long, nextAt As Long
+        Dim prevChanged As Boolean, nextChanged As Boolean
+        Dim prevSelected As Boolean, thisSelected As Boolean
+        totalRows = mCachedRowCount
+        If totalRows < 1 Then
+            Trace BUILD_ID & " ERROR cached row count " & CStr(totalRows) & "; file size " & CStr(mBuffer.Length)
+            totalRows = 1
+        End If
+        first = mFirstRow
+        If first < 0 Or first >= totalRows Then
+            Trace "Out-of-range first row " & CStr(first) & " / " & CStr(totalRows) & _
+                "; size=" & CStr(mBuffer.Length) & "; width=" & CStr(mBytesPerRow)
+            first = MaxLong(0, MinLong(first, totalRows - 1))
+            mFirstRow = first
+        End If
+        activeFirst = -1: activeLast = -1
+        If mCursor >= 0 And mCursor <= mBuffer.Length Then
+            activeCount = mGroupBytes
+            If mAsciiMode Or mCursor = mBuffer.Length Then activeCount = 1
+            activeRow = (mCursor \ mBytesPerRow) * mBytesPerRow
+            activeFirst = activeRow + ((mCursor - activeRow) \ activeCount) * activeCount
+            activeLast = MinLong(mBuffer.Length - 1, _
+                         MinLong(activeRow + mBytesPerRow - 1, activeFirst + activeCount - 1))
+            If mCursor = mBuffer.Length Then activeLast = mBuffer.Length
+        End If
+        limit = MinLong(first + RenderedRowCount() - 1, totalRows - 1)
+        html = ""
+        For rowNo = first To limit
+            hexPart = "": asciiPart = ""
+            For j = 0 To mBytesPerRow - 1
+                ' HEX follows little-endian presentation; ASCII always shows
+                ' the file's natural left-to-right physical byte order.
+                at = DisplayByteOffset(rowNo, j)
+                asciiAt = rowNo * mBytesPerRow + j
+                slotClass = GroupGapClass(j)
+                If at >= 0 And at < mBuffer.Length Then
+                    value = mBuffer.ByteAt(at)
+                    hexClass = SelectedClass(at, activeFirst, activeLast) & ChangedClass(at)
+                    previousAt = -1: nextAt = -1
+                    If j > 0 Then previousAt = DisplayByteOffset(rowNo, j - 1)
+                    If j < mBytesPerRow - 1 Then nextAt = DisplayByteOffset(rowNo, j + 1)
+                    prevChanged = mBuffer.IsByteDifferentFromSaved(previousAt)
+                    nextChanged = mBuffer.IsByteDifferentFromSaved(nextAt)
+                    If mBuffer.IsByteDifferentFromSaved(at) Then
+                        If prevChanged Then hexClass = hexClass & " changed-prev"
+                        If nextChanged Then hexClass = hexClass & " changed-next"
+                        If prevChanged And Len(slotClass) > 0 Then slotClass = slotClass & " changed-bridge"
+                    End If
+                    ' The group gap belongs to this byte's wrapper. Only fill
+                    ' it blue when both visually adjacent bytes are highlighted.
+                    ' Physical byte neighbours alone are insufficient in
+                    ' little-endian display: use previousAt from the display map.
+                    If Len(slotClass) > 0 And previousAt >= 0 And previousAt < mBuffer.Length Then
+                        If mSelEnd > mSelStart Then
+                            prevSelected = (previousAt >= mSelStart And previousAt < mSelEnd)
+                            thisSelected = (at >= mSelStart And at < mSelEnd)
+                            If prevSelected And thisSelected Then slotClass = slotClass & " selected-bridge"
+                        ElseIf previousAt >= activeFirst And previousAt <= activeLast And _
+                               at >= activeFirst And at <= activeLast Then
+                            slotClass = slotClass & " current-bridge"
+                        End If
+                    End If
+                    If at = mCursor And Not mAsciiMode And mSelEnd = mSelStart Then
+                        hexClass = hexClass & " caret"
+                        If mCaretNibble = 1 Then hexClass = hexClass & " caret-low"
+                    End If
+                    hexPart = hexPart & "<span id='hex-slot-" & CStr(at) & _
+                        "' class='hex-slot" & slotClass & "'>" & _
+                        "<span id='hex-byte-" & CStr(at) & "' class='hex-cell" & hexClass & "'>" & _
+                        Right$("0" & Hex$(value), 2) & "</span></span>"
+                ElseIf at = mBuffer.Length Then
+                    eofHexClass = SelectedClass(at, activeFirst, activeLast) & " hex-eof"
+                    If mCursor = at And Not mAsciiMode And mSelEnd = mSelStart Then
+                        eofHexClass = eofHexClass & " caret"
+                        If mCaretNibble = 1 Then eofHexClass = eofHexClass & " caret-low"
+                    End If
+                    hexPart = hexPart & "<span id='hex-slot-" & CStr(at) & _
+                        "' class='hex-slot" & slotClass & "'>" & _
+                        "<span id='hex-byte-" & CStr(at) & "' class='hex-cell" & eofHexClass & "'>&nbsp;&nbsp;</span></span>"
+                Else
+                    hexPart = hexPart & "<span class='hex-slot" & slotClass & "'></span>"
+                End If
+
+                If asciiAt < mBuffer.Length Then
+                    asciiClass = SelectedClass(asciiAt, activeFirst, activeLast) & ChangedClass(asciiAt)
+                    If mBuffer.IsByteDifferentFromSaved(asciiAt) Then
+                        If j > 0 And mBuffer.IsByteDifferentFromSaved(asciiAt - 1) Then asciiClass = asciiClass & " changed-prev"
+                        If j < mBytesPerRow - 1 And mBuffer.IsByteDifferentFromSaved(asciiAt + 1) Then asciiClass = asciiClass & " changed-next"
+                    End If
+                    If asciiAt = mCursor And mAsciiMode And mSelEnd = mSelStart Then asciiClass = asciiClass & " caret"
+                    asciiPart = asciiPart & "<span id='ascii-byte-" & CStr(asciiAt) & _
+                        "' class='hex-a-cell" & asciiClass & "'>" & _
+                        EscapeCharacter(mBuffer.ByteAt(asciiAt)) & "</span>"
+                ElseIf asciiAt = mBuffer.Length Then
+                    eofAsciiClass = SelectedClass(asciiAt, activeFirst, activeLast) & " hex-eof"
+                    If mCursor = asciiAt And mAsciiMode And mSelEnd = mSelStart Then eofAsciiClass = eofAsciiClass & " caret"
+                    asciiPart = asciiPart & "<span id='ascii-byte-" & CStr(asciiAt) & _
+                        "' class='hex-a-cell" & eofAsciiClass & "'>&nbsp;</span>"
+                Else
+                    asciiPart = asciiPart & "<span class='hex-a-cell hex-empty'>&nbsp;</span>"
+                End If
+            Next
+            If (rowNo Mod 2) = 0 Then
+                html = html & "<div class='hex-row'>"
+            Else
+                html = html & "<div class='hex-row alt'>"
+            End If
+            html = html & "<span class='hex-offset'>" & HexOffset(rowNo * mBytesPerRow) & _
+                "</span><span class='hex-bytes' style='width:" & _
+                CStr(HexColumnChars()) & "ch'>" & hexPart & _
+                "</span><span class='hex-ascii'>" & asciiPart & "</span></div>"
+        Next
+        mRows.Properties.innerHTML = html
+        mLastRenderedWindowRows = RenderedRowCount()
+        UpdateStatus
+    End Sub
+
+    ' Recalculate exactly when the data length or row width changes.
+    ' Unlike v5-v7, scrolling never calls a row-count Function whose return
+    ' could appear as zero despite the loaded buffer containing bytes.
+    Private Sub RecalculateRowCount()
+        Dim fileSize As Long, width As Long, byInteger As Long
+        Dim byDouble As Long
+        fileSize = mBuffer.Length
+        width = mBytesPerRow
+        If width < 1 Then width = DEFAULT_BYTES_PER_ROW
+        ' One addressable EOF slot must always exist. When the binary size
+        ' is an exact multiple of the row width, EOF occupies its own row.
+        byInteger = 1 + (fileSize \ width)
+        byDouble = 1 + CLng(Fix(CDbl(fileSize) / CDbl(width)))
+        ' Use a separately computed value, and retain both for diagnosis.
+        mCachedRowCount = byDouble
+        If mCachedRowCount < 1 Then mCachedRowCount = 1
+        If fileSize <> mLastCountedFileSize Or width <> mLastCountedWidth Then
+            Trace BUILD_ID & " row calculation: bytes=" & CStr(fileSize) & _
+                ", width=" & CStr(width) & ", integer=" & CStr(byInteger) & _
+                ", double=" & CStr(byDouble) & ", used=" & CStr(mCachedRowCount)
+            mLastCountedFileSize = fileSize
+            mLastCountedWidth = width
+        End If
+    End Sub
+
+    Private Function ScrollExtent() As Double
+        Dim r As Double
+        r = CDbl(mCachedRowCount) * ROW_HEIGHT
+        If r > MAX_SCROLL_PIXELS Then r = MAX_SCROLL_PIXELS
+        Return r
+    End Function
+
+    Private Function VisibleRowCapacity() As Long
+        Dim h As Double, rows As Long
+        rows = 24
+        On Error Resume Next
+        h = CDbl(mScroll.Properties.clientHeight)
+        If Err.Number = 0 And h > ROW_HEIGHT Then
+            rows = CLng(Fix(h / ROW_HEIGHT)) - 1
+        End If
+        Err.Clear
+        On Error GoTo 0
+        If rows < 1 Then rows = 1
+        If rows > VISIBLE_ROWS - 2 Then rows = VISIBLE_ROWS - 2
+        Return rows
+    End Function
+
+    Private Function RenderedRowCount() As Long
+        ' Keep a small overscan window rather than rebuilding a fixed 48-row
+        ' DOM even when the visible pane is only 12 rows tall.
+        Return MinLong(mCachedRowCount, MinLong(VISIBLE_ROWS, VisibleRowCapacity() + 12))
+    End Function
+
+    Private Function MaxFirstRow() As Long
+        Return MaxLong(0, mCachedRowCount - RenderedRowCount())
+    End Function
+
+    Private Function ViewportHeight() As Double
+        Dim h As Double
+        h = 24# * ROW_HEIGHT
+        On Error Resume Next
+        h = CDbl(mScroll.Properties.clientHeight)
+        If Err.Number <> 0 Or h <= 0 Then h = 24# * ROW_HEIGHT
+        Err.Clear
+        On Error GoTo 0
+        Return h
+    End Function
+
+    Private Function ScrollMaxY() As Double
+        Return MaxDouble(0#, mScrollPixels - ViewportHeight())
+    End Function
+
+    Private Function MaxDouble(ByVal a As Double, ByVal b As Double) As Double
+        If a > b Then Return a
+        Return b
+    End Function
+
+    Private Function MinDouble(ByVal a As Double, ByVal b As Double) As Double
+        If a < b Then Return a
+        Return b
+    End Function
+
+    Private Function PhysicalRowHeightUncompressed() As Boolean
+        Return CDbl(mCachedRowCount) * CDbl(ROW_HEIGHT) <= MAX_SCROLL_PIXELS
+    End Function
+
+    Private Function SafeScrollY() As Double
+        Dim y As Double
+        On Error Resume Next
+        y = CDbl(mScroll.Properties.scrollTop)
+        If Err.Number <> 0 Then y = 0#
+        Err.Clear
+        On Error GoTo 0
+        Return MaxDouble(0#, MinDouble(y, ScrollMaxY()))
+    End Function
+
+    ' All three children (top spacer, visible rows, bottom spacer) are in
+    ' NORMAL DOCUMENT FLOW. Their combined height stays constant, so the
+    ' browser can scroll naturally while we replace only the 48-row window.
+    ' This removes the v4/v5 absolute-position race and giant blank surface.
+    Private Sub UpdateScrollWindow(Optional ByVal repaint As Boolean = True)
+        If Not mBuilt Or Not mReady Or mUpdatingViewport Then Exit Sub
+        On Error GoTo Failed
+        mUpdatingViewport = True
+        Dim first As Long, maxFirst As Long, n As Long
+        Dim y As Double, freePixels As Double, beforePixels As Double
+        Dim afterPixels As Double, scrollMax As Double
+        n = RenderedRowCount()
+        maxFirst = MaxFirstRow()
+        y = SafeScrollY()
+        freePixels = MaxDouble(0#, mScrollPixels - CDbl(n) * ROW_HEIGHT)
+        If maxFirst = 0 Then
+            first = 0
+            beforePixels = 0#
+        ElseIf PhysicalRowHeightUncompressed() Then
+            ' Retain the existing row window while the visible viewport is
+            ' inside it. In v9 we replaced all 48 DOM rows on *every* 22px
+            ' scroll, which amplified browser/event-bridge jitter.
+            Dim topRow As Long, capacity As Long, bufferRows As Long
+            topRow = CLng(Fix(y / ROW_HEIGHT))
+            capacity = VisibleRowCapacity()
+            bufferRows = MinLong(5, MaxLong(1, (n - capacity) \ 3))
+            first = MaxLong(0, MinLong(mFirstRow, maxFirst))
+            If topRow < first + bufferRows And first > 0 Then
+                first = MaxLong(0, MinLong(topRow - bufferRows, maxFirst))
+            ElseIf topRow + capacity > first + n - bufferRows Then
+                first = MaxLong(0, MinLong(topRow - bufferRows, maxFirst))
+            End If
+            beforePixels = CDbl(first) * ROW_HEIGHT
+        Else
+            ' For files large enough to exceed the CSS scroll-height cap,
+            ' scale row offsets into a bounded scrollbar without overflowing.
+            scrollMax = ScrollMaxY()
+            If scrollMax <= 0 Then
+                first = 0
+            Else
+                first = CLng(Fix(CDbl(maxFirst) * y / scrollMax))
+            End If
+            first = MaxLong(0, MinLong(first, maxFirst))
+            beforePixels = Fix(freePixels * CDbl(first) / CDbl(maxFirst))
+        End If
+        afterPixels = freePixels - beforePixels
+        ' Never temporarily shrink the scroll surface below its final size:
+        ' update the spacer that is GROWING first. That avoids browser-side
+        ' scrollTop clamping while the two DOM property changes cross COM.
+        If beforePixels >= mTopPixels Then
+            mTopSpacer.Properties.style.height = CStr(Fix(beforePixels)) & "px"
+            mBottomSpacer.Properties.style.height = CStr(Fix(afterPixels)) & "px"
+        Else
+            mBottomSpacer.Properties.style.height = CStr(Fix(afterPixels)) & "px"
+            mTopSpacer.Properties.style.height = CStr(Fix(beforePixels)) & "px"
+        End If
+        mTopPixels = beforePixels
+        If first <> mFirstRow Then
+            mFirstRow = first
+            If repaint Then RenderRows
+        ElseIf repaint And n <> mLastRenderedWindowRows Then
+            ' Pane resizing can change window size without changing first row.
+            RenderRows
+        End If
+        mUpdatingViewport = False
+        Exit Sub
+Failed:
+        mUpdatingViewport = False
+        Trace "Viewport positioning failed: " & Err.Number & " - " & Err.Description
+    End Sub
+
+    Private Sub RefreshViewport(ByVal resetScroll As Boolean)
+        If Not mBuilt Or Not mReady Then Exit Sub
+        RecalculateRowCount
+        mScrollPixels = ScrollExtent()
+        ' Column HTML depends on grouping and width, not on edit or scroll;
+        ' update it only when these settings actually change.
+        ' A separate native thumb owns user-driven scrolling. The edit
+        ' surface itself has overflow-y:hidden so browser ArrowUp/Down and
+        ' wheel defaults cannot scroll it independently of caret navigation.
+        mScrollTrack.Properties.style.height = CStr(Fix(MaxDouble(mScrollPixels, ViewportHeight()))) & "px"
+        If resetScroll Then
+            mFirstRow = 0
+            mScroll.Properties.scrollTop = 0
+            mScrollBar.Properties.scrollTop = 0
+        End If
+        UpdateScrollWindow False
+        SyncScrollBar
+        RenderRows
+    End Sub
+
+    ' The grid never receives native vertical scrolling: wheel input over
+    ' the grid is translated to ONE programmatic scrollTop change. The user
+    ' can also drag the separate scrollbar; its scroll event mirrors the
+    ' thumb position into the grid. There is no timer and no snap-back.
+    Private Sub GridWheel(ByVal e As HtmlEventProperties)
+        If Not mReady Or Not mBuilt Then Exit Sub
+        If EventFlag(e, "ctrl") Then Exit Sub
+        Dim delta As Double, unit As Long, adjusted As Double
+        delta = 0#: unit = 0
+        On Error Resume Next
+        delta = CDbl(e.deltaY)
+        unit = CLng(e.deltaMode)
+        Err.Clear
+        On Error GoTo 0
+        If delta = 0# Then Exit Sub
+        Select Case unit
+            Case 1: adjusted = delta * ROW_HEIGHT * 0.65#
+            Case 2: adjusted = delta * ViewportHeight() * 0.25#
+            Case Else: adjusted = delta * 0.35#
+        End Select
+        adjusted = MaxDouble(-2# * ROW_HEIGHT, MinDouble(adjusted, 2# * ROW_HEIGHT))
+        mScroll.Properties.scrollTop = Fix(MaxDouble(0#, MinDouble(SafeScrollY() + adjusted, ScrollMaxY())))
+        UpdateScrollWindow
+        SyncScrollBar
+        On Error Resume Next
+        e.preventDefault
+        On Error GoTo 0
+    End Sub
+
+    Private Sub SyncScrollBar()
+        If Not mBuilt Or Not mReady Or mScrollBar Is Nothing Then Exit Sub
+        Dim wanted As Double, actual As Double
+        wanted = SafeScrollY()
+        On Error Resume Next
+        actual = CDbl(mScrollBar.Properties.scrollTop)
+        If Abs(wanted - actual) > 0.5 Then mScrollBar.Properties.scrollTop = Fix(wanted)
+        On Error GoTo 0
+    End Sub
+
+    Private Sub BarScroll(ByVal e As HtmlEventProperties)
+        If Not mBuilt Or Not mReady Or mUpdatingViewport Then Exit Sub
+        Dim wanted As Double
+        On Error GoTo BadBarScroll
+        wanted = CDbl(mScrollBar.Properties.scrollTop)
+        wanted = MaxDouble(0#, MinDouble(wanted, ScrollMaxY()))
+        If Abs(SafeScrollY() - wanted) > 0.5 Then
+            mScroll.Properties.scrollTop = Fix(wanted)
+            UpdateScrollWindow
+        End If
+        Exit Sub
+BadBarScroll:
+        Trace "Vertical scrollbar bridge: " & Err.Number & " - " & Err.Description
+    End Sub
+
+    Private Sub GridScroll(ByVal eventInfo As HtmlEventProperties)
+        If Not mReady Or Not mBuilt Or mUpdatingViewport Then Exit Sub
+        On Error GoTo BadScroll
+        mHead.Properties.scrollLeft = mScroll.Properties.scrollLeft
+        UpdateScrollWindow
+        SyncScrollBar
+        Exit Sub
+BadScroll:
+        Trace "HexEditor scroll bridge: " & Err.Number & " - " & Err.Description
+    End Sub
+
+    Private Function ViewportTopRow() As Long
+        Dim y As Double
+        y = SafeScrollY()
+        If PhysicalRowHeightUncompressed() Then
+            Return CLng(Fix(y / ROW_HEIGHT))
+        End If
+        Return mFirstRow + CLng(Fix(MaxDouble(0#, y - mTopPixels) / ROW_HEIGHT))
+    End Function
+
+    Private Sub EnsureCursorVisible()
+        If Not mBuilt Or Not mReady Then Exit Sub
+        Dim rowNumber As Long, targetTop As Long, topRow As Long
+        Dim capacity As Long, margin As Long, maxTop As Long, y As Double
+        rowNumber = MinLong(mCachedRowCount - 1, MaxLong(0, mCursor) \ mBytesPerRow)
+        capacity = VisibleRowCapacity()
+        margin = 2
+        If capacity < 7 Then margin = 1
+        If capacity < 4 Then margin = 0
+        UpdateScrollWindow
+        topRow = ViewportTopRow()
+        targetTop = topRow
+        maxTop = MaxLong(0, mCachedRowCount - capacity)
+        If rowNumber < topRow + margin Then
+            targetTop = MaxLong(0, rowNumber - margin)
+        ElseIf rowNumber >= topRow + capacity - margin Then
+            targetTop = MaxLong(0, rowNumber - capacity + margin + 1)
+        End If
+        targetTop = MinLong(targetTop, maxTop)
+        If targetTop = topRow Then Exit Sub
+        If PhysicalRowHeightUncompressed() Then
+            y = CDbl(targetTop) * ROW_HEIGHT
+        ElseIf maxTop > 0 Then
+            y = CDbl(targetTop) * ScrollMaxY() / CDbl(maxTop)
+        Else
+            y = 0#
+        End If
+        mScroll.Properties.scrollTop = Fix(MaxDouble(0#, MinDouble(y, ScrollMaxY())))
+        UpdateScrollWindow
+        SyncScrollBar
+    End Sub
+
+    Private Function TargetOffset(ByVal info As HtmlEventProperties, _
+                                  ByRef byteOffset As Long, ByRef onAsciiSide As Boolean) As Boolean
+        Dim id As String, number As String
+        onAsciiSide = False
+        id = ""
+        On Error Resume Next
+        id = CStr(info.target.id)
+        If Err.Number <> 0 Then id = ""
+        Err.Clear
+        On Error GoTo 0
+        If Left$(id, 9) = "hex-byte-" Then
+            number = Mid$(id, 10)
+        ElseIf Left$(id, 9) = "hex-slot-" Then
+            ' Group separators are inside the following byte's hit area.
+            number = Mid$(id, 10)
+        ElseIf Left$(id, 11) = "ascii-byte-" Then
+            number = Mid$(id, 12)
+            onAsciiSide = True
+        Else
+            Exit Function
+        End If
+        If Len(number) = 0 Or Not IsNumeric(number) Then Exit Function
+        byteOffset = CLng(number)
+        If byteOffset < 0 Or byteOffset > mBuffer.Length Then Exit Function
+        mMouseNibble = 0
+        If Not onAsciiSide And Left$(id, 9) = "hex-byte-" Then
+            Dim x As Double
+            ' A hit on the wrapper's leading separator selects the NEXT
+            ' byte's high nibble. Hits on the digit span retain nibble
+            ' precision using the bridge's existing offsetX property.
+            On Error Resume Next
+            x = CDbl(info.offsetX)
+            If Err.Number = 0 And x >= 8# Then mMouseNibble = 1
+            Err.Clear
+            On Error GoTo 0
+        End If
+        TargetOffset = True
+    End Function
+
+    Private Function EventFlag(ByVal info As HtmlEventProperties, ByVal flagName As String) As Boolean
+        On Error GoTo NoFlag
+        Select Case flagName
+            Case "shift": Return CBool(info.shiftKey)
+            Case "ctrl": Return CBool(info.ctrlKey)
+        End Select
+NoFlag:
+        Return False
+    End Function
+
+    Private Sub UpdateSelection(ByVal newCursor As Long, ByVal extending As Boolean)
+        If newCursor < 0 Then newCursor = 0
+        If newCursor > mBuffer.Length Then newCursor = mBuffer.Length
+        mCursor = newCursor
+        If extending Then
+            mSelStart = MinLong(mAnchor, newCursor)
+            mSelEnd = MaxLong(mAnchor, newCursor)
+        Else
+            mAnchor = newCursor
+            mSelStart = newCursor: mSelEnd = newCursor
+        End If
+        EnsureCursorVisible
+        RenderRows
+    End Sub
+
+    Private Sub EditorMouseDown(ByVal e As HtmlEventProperties)
+        Dim at As Long, button As Long, onAsciiSide As Boolean
+        If Not mReady Then Exit Sub
+        ' Clicking back into the byte grid returns keyboard ownership to it.
+        mOffsetEditing = False
+        If Not TargetOffset(e, at, onAsciiSide) Then Exit Sub
+        On Error Resume Next
+        button = CLng(e.button)
+        If Err.Number <> 0 Then button = 0
+        Err.Clear
+        On Error GoTo 0
+        If button <> 0 Then Exit Sub
+        mSearchEditing = False
+        SetGridFocus True
+        On Error Resume Next
+        e.preventDefault
+        On Error GoTo 0
+        Call BreakTyping()
+        mAsciiMode = onAsciiSide
+        mCaretNibble = mMouseNibble
+        If EventFlag(e, "shift") Then
+            UpdateSelection at, True
+        Else
+            UpdateSelection at, False
+        End If
+        mSelecting = True
+    End Sub
+
+    Private Sub EditorMouseMove(ByVal e As HtmlEventProperties)
+        Dim at As Long, onAsciiSide As Boolean
+        If Not mSelecting Then Exit Sub
+        If Not TargetOffset(e, at, onAsciiSide) Then Exit Sub
+        If at >= mAnchor Then
+            mSelStart = mAnchor: mSelEnd = at + 1
+        Else
+            mSelStart = at: mSelEnd = mAnchor + 1
+        End If
+        mCursor = at
+        mCaretNibble = mMouseNibble
+        On Error Resume Next
+        e.preventDefault
+        On Error GoTo 0
+        RenderRows
+    End Sub
+
+    Private Sub EditorMouseUp(ByVal e As HtmlEventProperties)
+        mSelecting = False
+    End Sub
+
+    Private Sub InsertClick(ByVal e As HtmlEventProperties)
+        mInsertMode = Not mInsertMode
+        Call BreakTyping()
+        SyncModeButtons
+        SetMessage IIf(mInsertMode, "Insert mode.", "Overwrite mode.")
+    End Sub
+
+    Private Sub CommitEdit()
+        If Not mReady Then Exit Sub
+        On Error GoTo Failed
+        Dim payload() As Byte
+        mBuffer.ExportData payload, True
+        mLastWritten = payload
+        mHasLastWritten = True
+        mPushing = True
+        DesignerHostSite.SetFileData payload
+        mPushing = False
+        RefreshViewport False
+        EnsureCursorVisible
+        Exit Sub
+Failed:
+        mPushing = False
+        SetMessage "Unable to update IDE file data: " & Err.Description
+    End Sub
+
+    Private Sub ApplyPayload(ByRef inserted() As Byte, ByVal count As Long, _
+                             Optional ByVal fromTyping As Boolean = False)
+        If Not mReady Or count <= 0 Then Exit Sub
+        Dim at As Long, removeCount As Long, groupId As Long
+        at = mCursor
+        If mSelEnd > mSelStart Then
+            at = mSelStart
+            removeCount = mSelEnd - mSelStart
+        ElseIf Not mInsertMode Then
+            removeCount = MinLong(count, mBuffer.Length - at)
+        End If
+        groupId = 0
+        If fromTyping And mSelStart = mSelEnd Then groupId = mTypingGroup
+        If mBuffer.Edit(at, removeCount, inserted, count, mCursor, at + count, groupId) Then
+            mCaretNibble = 0
+            mCursor = at + count
+            mAnchor = mCursor
+            mSelStart = mCursor: mSelEnd = mCursor
+            mStatusMessage = "Edited " & CStr(count) & " byte(s)."
+            CommitEdit
+        ElseIf fromTyping And mSelStart = mSelEnd And count = 1 And removeCount = 1 Then
+            ' Identical byte overwrites still advance the caret but do not
+            ' create a history entry or make the document dirty.
+            mCaretNibble = 0
+            mCursor = at + 1
+            mAnchor = mCursor: mSelStart = mCursor: mSelEnd = mCursor
+            EnsureCursorVisible
+            RenderRows
+        End If
+    End Sub
+
+    Private Sub TypeByte(ByVal b As Long)
+        Dim data(0 To 0) As Byte
+        mCaretNibble = 0
+        data(0) = CByte(b)
+        ApplyPayload data, 1, True
+    End Sub
+
+    ' At EOF, materialise the rest of the displayed group as zeros BEFORE
+    ' accepting its first nibble. Editing then follows exactly the same
+    ' little-endian visual order as a pre-existing, complete group.
+    ' One range insertion is recorded in Undo; subsequent digit changes
+    ' amend its stored after-bytes rather than making additional actions.
+    Private Function PrepareEofGroup() As Boolean
+        Dim at As Long, rowColumn As Long, groupRemaining As Long
+        Dim n As Long, zeros() As Byte
+        at = mBuffer.Length
+        rowColumn = at Mod mBytesPerRow
+        groupRemaining = mGroupBytes - (rowColumn Mod mGroupBytes)
+        n = MinLong(groupRemaining, mBytesPerRow - rowColumn)
+        If n <= 0 Then Exit Function
+        ReDim zeros(0 To n - 1)
+        If Not mBuffer.Edit(at, 0, zeros, n, at, at + n - 1, mTypingGroup) Then Exit Function
+        mPreparedGroupStart = at
+        mPreparedGroupEnd = at + n
+        mAppendGroupStart = -1
+        mAppendOriginalCount = 0
+        mCursor = at + n - 1
+        mAnchor = mCursor
+        mSelStart = mCursor: mSelEnd = mCursor
+        PrepareEofGroup = True
+    End Function
+
+    Private Function IsPreparedByte(ByVal at As Long) As Boolean
+        Return mPreparedGroupStart >= 0 And _
+               at >= mPreparedGroupStart And at < mPreparedGroupEnd
+    End Function
+
+    Private Sub TypeHexNibble(ByVal nibble As Long)
+        Dim at As Long, removeCount As Long, value As Long, oldValue As Long
+        Dim data(0 To 0) As Byte, changed As Boolean, amended As Boolean
+        Dim appendedByte As Boolean, preparedNow As Boolean, preparedByte As Boolean
+        If Not mReady Then Exit Sub
+        ' A new grouped value begins with its full zero-filled storage. Thus
+        ' 1234 in an empty Integer slot displays 1234 and stores 34 12.
+        If mCursor = mBuffer.Length And mSelStart = mSelEnd And mGroupBytes > 1 Then
+            preparedNow = PrepareEofGroup()
+            If Not preparedNow Then
+                SetMessage "Unable to extend the file at EOF."
+                Exit Sub
+            End If
+        End If
+        at = mCursor
+        preparedByte = IsPreparedByte(at)
+        If mCaretNibble = 0 Then
+            If mSelEnd > mSelStart Then
+                at = mSelStart
+                removeCount = mSelEnd - mSelStart
+            ElseIf Not mInsertMode And at < mBuffer.Length Then
+                removeCount = 1
+            End If
+            oldValue = mBuffer.ByteAt(at)
+            value = nibble * 16
+            If removeCount > 0 And oldValue >= 0 Then value = value + (oldValue And &HF)
+            data(0) = CByte(value)
+            If preparedByte Then
+                amended = mBuffer.AmendLastInsertedByte(at, data(0), mTypingGroup, at, changed)
+                If Not amended Then
+                    SetMessage "Unable to update the new grouped value."
+                    Exit Sub
+                End If
+            Else
+                changed = mBuffer.Edit(at, removeCount, data, 1, mCursor, at, mTypingGroup)
+            End If
+            If changed Or preparedNow Or (removeCount = 1 And oldValue = value) Then
+                If oldValue < 0 And removeCount = 0 Then BeginAppendGroup at
+                mPendingNibble = nibble
+                mCaretNibble = 1
+                mCursor = at: mAnchor = at: mSelStart = at: mSelEnd = at
+                mStatusMessage = "High digit entered; enter low digit."
+                If changed Or preparedNow Then
+                    CommitEdit
+                Else
+                    EnsureCursorVisible
+                    RenderRows
+                End If
+            Else
+                SetMessage "Unable to edit at this offset."
+            End If
+            Exit Sub
+        End If
+
+        oldValue = mBuffer.ByteAt(at)
+        If oldValue < 0 Then
+            value = nibble
+            data(0) = CByte(value)
+            changed = mBuffer.Edit(at, 0, data, 1, at, at + 1, mTypingGroup)
+            If changed Then BeginAppendGroup at
+        Else
+            value = (oldValue And &HF0) + nibble
+            data(0) = CByte(value)
+            amended = False
+            If preparedByte Then
+                Dim nextPreparedCursor As Long
+                If at = mPreparedGroupStart Then
+                    nextPreparedCursor = mBuffer.Length
+                Else
+                    nextPreparedCursor = NextVisualOffset(at, 1)
+                End If
+                amended = mBuffer.AmendLastInsertedByte(at, data(0), mTypingGroup, nextPreparedCursor, changed)
+            ElseIf mPendingNibble >= 0 Then
+                amended = mBuffer.AmendLastTypedByte(at, data(0), at + 1, mTypingGroup, changed)
+            End If
+            If Not amended Then
+                changed = mBuffer.Edit(at, 1, data, 1, at, at + 1, mTypingGroup)
+            End If
+        End If
+        mPendingNibble = -1
+        mCaretNibble = 0
+        mCursor = at + 1
+        If preparedByte Then
+            If at = mPreparedGroupStart Then
+                ' All newly allocated bytes are filled: the next position is
+                ' the EOF placeholder, not an old byte of a partial group.
+                mCursor = mBuffer.Length
+                mPreparedGroupStart = -1
+                mPreparedGroupEnd = -1
+            Else
+                mCursor = NextVisualOffset(at, 1)
+            End If
+        Else
+            appendedByte = (mAppendGroupStart >= 0 And _
+                            at >= mAppendGroupStart + mAppendOriginalCount And _
+                            at = mBuffer.Length - 1)
+            If Not mInsertMode And oldValue >= 0 And Not appendedByte Then
+                mCursor = NextVisualOffset(at, 1)
+            End If
+            FinishAppendGroupIfComplete
+        End If
+        mAnchor = mCursor
+        mSelStart = mCursor: mSelEnd = mCursor
+        mStatusMessage = "Edited byte at " & HexOffset(at) & "h."
+        If changed Then
+            CommitEdit
+        Else
+            EnsureCursorVisible
+            RenderRows
+        End If
+    End Sub
+
+    Private Function HexDigit(ByVal ch As String) As Long
+        Dim index As Long
+        index = InStr(1, "0123456789ABCDEF", UCase$(ch), vbBinaryCompare)
+        Return index - 1
+    End Function
+
+    ' Validate the current find/replace mode WITHOUT constructing a byte array.
+    ' The empty input stays visually neutral until the user tries to search.
+    Private Function ValidSearchText(ByVal value As String) As Boolean
+        Dim i As Long, code As Long, digit As Long, haveHigh As Boolean
+        Dim bytesFound As Long, ch As String
+        Dim mode As String
+        mode = CStr(mFindKind.Properties.value)
+        If Len(value) = 0 Then Return False
+        Select Case mode
+            Case "ascii"
+                If Len(value) > MAX_PASTE_BYTES Then Return False
+                For i = 1 To Len(value)
+                    code = AscW(Mid$(value, i, 1))
+                    If code < 0 Or code > 127 Then Return False
+                Next
+                Return True
+            Case "utf16"
+                Return (Len(value) <= (MAX_PASTE_BYTES \ 2))
+            Case "hex"
+                If Len(value) > MAX_PASTE_BYTES * 4 Then Return False
+                For i = 1 To Len(value)
+                    ch = Mid$(value, i, 1)
+                    If ch = " " Or ch = vbTab Or ch = vbCr Or ch = vbLf Or ch = "," Or ch = ":" Or ch = "-" Then
+                        If haveHigh Then Return False
+                    Else
+                        digit = HexDigit(ch)
+                        If digit < 0 Then Return False
+                        If haveHigh Then bytesFound = bytesFound + 1
+                        haveHigh = Not haveHigh
+                        If bytesFound > MAX_PASTE_BYTES Then Return False
+                    End If
+                Next
+                Return (bytesFound > 0 And Not haveHigh)
+        End Select
+        Return False
+    End Function
+
+    Private Sub MarkSearchInput(ByVal field As HtmlElement)
+        If field Is Nothing Then Exit Sub
+        Dim value As String
+        value = CStr(field.Properties.value)
+        If Len(value) = 0 Or ValidSearchText(value) Then
+            field.Properties.className = ""
+        Else
+            field.Properties.className = "hex-invalid"
+        End If
+    End Sub
+
+    Private Sub ValidateSearchInputs()
+        MarkSearchInput mFindInput
+        MarkSearchInput mReplaceInput
+    End Sub
+
+    Private Sub InvalidSearchMessage(ByVal field As HtmlElement, ByVal isReplace As Boolean)
+        Dim message As String, button As Long
+        field.Properties.className = "hex-invalid"
+        Select Case CStr(mFindKind.Properties.value)
+            Case "hex"
+                message = "Enter complete pairs of hexadecimal digits (0-9, A-F)." & vbCrLf & _
+                          "Spaces, commas, colons and hyphens may separate complete bytes."
+            Case "ascii"
+                message = "ASCII search text must contain only characters in the range 0-127." & vbCrLf & _
+                          "Choose Unicode (UTF-16) for non-ASCII characters."
+            Case "utf16"
+                message = "Enter nonempty UTF-16 text within the maximum search length."
+            Case Else
+                message = "Invalid search text."
+        End Select
+        If isReplace Then message = "Invalid replacement text." & vbCrLf & message Else message = "Invalid Find text." & vbCrLf & message
+        SetMessage message
+        button = Addin.Host.ShowMessageBox(message, "ok", "Hex Editor")
+    End Sub
+
+    ' Parse packed or space/punctuation-separated hexadecimal byte pairs.
+    Private Function ParseHex(ByVal text As String, ByRef result() As Byte, _
+                              ByRef count As Long) As Boolean
+        Dim i As Long, d As Long, pending As Long, ch As String
+        Dim capacity As Long
+        pending = -1: count = 0: Erase result
+        If Len(text) < 2 Or Len(text) > MAX_PASTE_BYTES * 4 Then Exit Function
+        capacity = MinLong(MAX_PASTE_BYTES, Len(text) \ 2)
+        If capacity < 1 Then Exit Function
+        ReDim result(0 To capacity - 1)
+        For i = 1 To Len(text)
+            ch = Mid$(text, i, 1)
+            If ch = " " Or ch = vbTab Or ch = vbCr Or ch = vbLf Or ch = "," Or ch = ":" Or ch = "-" Then
+                ' Whitespace separates bytes; a stray nibble is invalid.
+                If pending >= 0 Then Exit Function
+            Else
+                d = HexDigit(ch)
+                If d < 0 Then Exit Function
+                If pending < 0 Then
+                    pending = d
+                Else
+                    If count >= MAX_PASTE_BYTES Then Exit Function
+                    result(count) = CByte(pending * 16 + d)
+                    count = count + 1
+                    pending = -1
+                End If
+            End If
+        Next
+        ParseHex = (count > 0 And pending < 0)
+        If ParseHex Then
+            ReDim Preserve result(0 To count - 1)
+        Else
+            Erase result: count = 0
+        End If
+    End Function
+
+    Private Function ParseAscii(ByVal text As String, ByRef result() As Byte, _
+                                ByRef count As Long) As Boolean
+        Dim i As Long, code As Long
+        count = Len(text)
+        If count < 1 Or count > MAX_PASTE_BYTES Then Exit Function
+        ReDim result(0 To count - 1)
+        For i = 1 To count
+            code = AscW(Mid$(text, i, 1))
+            If code < 0 Or code > 255 Then
+                Erase result: count = 0
+                Exit Function
+            End If
+            result(i - 1) = CByte(code)
+        Next
+        ParseAscii = True
+    End Function
+
+    ' Convert each UTF-16 code unit to the exact two little-endian bytes.
+    ' Supplementary characters remain surrogate pairs; no BOM is inserted.
+    Private Function ParseUtf16LE(ByVal text As String, ByRef result() As Byte, _
+                                  ByRef count As Long) As Boolean
+        Dim i As Long, code As Long, lengthChars As Long
+        lengthChars = Len(text)
+        count = 0: Erase result
+        If lengthChars < 1 Or lengthChars > (MAX_PASTE_BYTES \ 2) Then Exit Function
+        count = lengthChars * 2
+        ReDim result(0 To count - 1)
+        For i = 1 To lengthChars
+            code = AscW(Mid$(text, i, 1))
+            If code < 0 Then code = code + 65536
+            result((i - 1) * 2) = CByte(code And &HFF)
+            result((i - 1) * 2 + 1) = CByte((code \ 256) And &HFF)
+        Next
+        ParseUtf16LE = True
+    End Function
+
+    Private Function ReadPattern(ByVal text As String, ByRef result() As Byte, _
+                                 ByRef count As Long) As Boolean
+        Select Case CStr(mFindKind.Properties.value)
+            Case "ascii"
+                If Not ValidSearchText(text) Then Return False
+                Return ParseAscii(text, result, count)
+            Case "utf16": Return ParseUtf16LE(text, result, count)
+        End Select
+        Return ParseHex(text, result, count)
+    End Function
+
+    Private Sub OffsetEntryFocus(ByVal e As HtmlEventProperties)
+        ' Focus may be reported after mouse-down by some IDE builds.
+        ' Also set this from input/mousedown, so hex editing cannot steal
+        ' characters while the status-bar offset field is being typed into.
+        mOffsetEditing = True
+        SetGridFocus False
+    End Sub
+
+    Private Sub OffsetEntryBlur(ByVal e As HtmlEventProperties)
+        mOffsetEditing = False
+        UpdateStatus
+    End Sub
+
+    Private Sub OffsetEntryKeyDown(ByVal e As HtmlEventProperties)
+        Dim k As String
+        On Error Resume Next
+        k = CStr(e.key)
+        On Error GoTo 0
+        ' Prevent this keydown from being handled by the root editor.
+        ' Do not preventDefault for printable keys: the input must receive them.
+        mOffsetEditing = True
+        On Error Resume Next
+        e.stopPropagation
+        On Error GoTo 0
+        If k = "Enter" Then
+            mOffsetEditing = False
+            GoClick e
+            UpdateStatus
+            On Error Resume Next
+            e.preventDefault
+            On Error GoTo 0
+        ElseIf k = "Escape" Then
+            mOffsetEditing = False
+            UpdateStatus
+            On Error Resume Next
+            e.preventDefault
+            On Error GoTo 0
+        End If
+    End Sub
+
+    Private Sub GoClick(ByVal e As HtmlEventProperties)
+        If Not mReady Then Exit Sub
+        Dim s As String, at As Long, i As Long
+        s = UCase$(Trim$(CStr(mOffsetInput.Properties.value)))
+        If Left$(s, 2) = "0X" Then s = Mid$(s, 3)
+        If Left$(s, 1) = "&" Then s = Mid$(s, 2)
+        If Left$(s, 1) = "H" Then s = Mid$(s, 2)
+        If Len(s) < 1 Or Len(s) > 8 Then GoTo InvalidOffset
+        For i = 1 To Len(s)
+            If HexDigit(Mid$(s, i, 1)) < 0 Then GoTo InvalidOffset
+        Next
+        On Error GoTo InvalidOffset
+        at = CLng("&H" & s)
+        If at < 0 Or at > mBuffer.Length Then GoTo InvalidOffset
+        Call BreakTyping()
+        mCaretNibble = 0
+        UpdateSelection at, False
+        SetMessage "At offset " & HexOffset(at) & "h."
+        Exit Sub
+InvalidOffset:
+        SetMessage "Invalid offset: enter hex from 0 to file length."
+    End Sub
+
+    Private Function FindPattern(ByRef needle() As Byte, ByVal n As Long) As Long
+        Dim at As Long, start As Long
+        start = mCursor
+        If mSelEnd > mSelStart Then start = mSelEnd
+        at = mBuffer.FindNext(needle, n, start)
+        If at < 0 And start > 0 Then at = mBuffer.FindNext(needle, n, 0)
+        Return at
+    End Function
+
+    Private Sub FindClick(ByVal e As HtmlEventProperties)
+        If Not mReady Then Exit Sub
+        Dim pattern() As Byte, n As Long, at As Long
+        If Not ValidSearchText(CStr(mFindInput.Properties.value)) Then
+            InvalidSearchMessage mFindInput, False
+            Exit Sub
+        End If
+        If Not ReadPattern(CStr(mFindInput.Properties.value), pattern, n) Then
+            InvalidSearchMessage mFindInput, False
+            Exit Sub
+        End If
+        at = FindPattern(pattern, n)
+        Call BreakTyping()
+        If at < 0 Then
+            SetMessage "Pattern not found."
+            Exit Sub
+        End If
+        mAnchor = at
+        mCaretNibble = 0
+        mSelStart = at: mSelEnd = at + n: mCursor = at
+        EnsureCursorVisible
+        RenderRows
+        SetMessage "Found " & CStr(n) & " byte(s) at " & HexOffset(at) & "h."
+    End Sub
+
+    Private Sub ReplaceClick(ByVal e As HtmlEventProperties)
+        If Not mReady Then Exit Sub
+        Dim needle() As Byte, replacement() As Byte
+        Dim oldCount As Long, newCount As Long, at As Long
+        If Not ValidSearchText(CStr(mFindInput.Properties.value)) Then
+            InvalidSearchMessage mFindInput, False
+            Exit Sub
+        End If
+        If Not ReadPattern(CStr(mFindInput.Properties.value), needle, oldCount) Then
+            InvalidSearchMessage mFindInput, False
+            Exit Sub
+        End If
+        If Not ValidSearchText(CStr(mReplaceInput.Properties.value)) Then
+            InvalidSearchMessage mReplaceInput, True
+            Exit Sub
+        End If
+        If Not ReadPattern(CStr(mReplaceInput.Properties.value), replacement, newCount) Then
+            InvalidSearchMessage mReplaceInput, True
+            Exit Sub
+        End If
+        at = mSelStart
+        If mSelEnd - mSelStart <> oldCount Or Not mBuffer.MatchAt(at, needle, oldCount) Then
+            at = FindPattern(needle, oldCount)
+            If at < 0 Then
+                SetMessage "Pattern not found for replacement."
+                Exit Sub
+            End If
+        End If
+        Call BreakTyping()
+        If mBuffer.Edit(at, oldCount, replacement, newCount, mCursor, at + newCount) Then
+            mCaretNibble = 0
+            mCursor = at + newCount
+            mAnchor = mCursor: mSelStart = mCursor: mSelEnd = mCursor
+            mStatusMessage = "Replaced bytes at " & HexOffset(at) & "h."
+            CommitEdit
+        Else
+            SetMessage "Replacement would not change the file."
+        End If
+    End Sub
+
+    Private Sub CopySelection()
+        If Not mReady Then Exit Sub
+        Dim at As Long, count As Long, s As String
+        at = mSelStart
+        count = mSelEnd - mSelStart
+        If count = 0 And mCursor < mBuffer.Length Then
+            at = mCursor: count = 1
+        End If
+        If count <= 0 Then
+            SetMessage "Select bytes to copy."
+            Exit Sub
+        End If
+        If count > MAX_COPY_BYTES Then
+            SetMessage "Copy is limited to 1 MiB per operation. Select a smaller range."
+            Exit Sub
+        End If
+        On Error GoTo CopyFailed
+        s = mBuffer.ExtractHex(at, count)
+        Clipboard.Clear
+        Clipboard.SetText s, vbCFUnicodeText
+        SetMessage "Copied " & CStr(count) & " byte(s) as hex text."
+        Exit Sub
+CopyFailed:
+        SetMessage "Clipboard copy failed: " & Err.Description
+    End Sub
+
+    Private Sub PasteSelection()
+        If Not mReady Then Exit Sub
+        On Error GoTo PasteFailed
+        Dim s As String, bytes() As Byte, n As Long
+        s = Clipboard.GetText(vbCFUnicodeText)
+        If Len(s) = 0 Then s = Clipboard.GetText()
+        If Len(s) = 0 Then
+            SetMessage "Clipboard contains no text."
+            Exit Sub
+        End If
+        If mAsciiMode Then
+            If Not ParseAscii(s, bytes, n) Then GoTo InvalidPaste
+        Else
+            If Not ParseHex(s, bytes, n) Then GoTo InvalidPaste
+        End If
+        Call BreakTyping()
+        ApplyPayload bytes, n
+        Exit Sub
+InvalidPaste:
+        SetMessage "Paste requires complete hex pairs (HEX) or 8-bit text (ASCII), max 4 MiB."
+        Exit Sub
+PasteFailed:
+        SetMessage "Clipboard paste failed: " & Err.Description
+    End Sub
+
+    Private Sub ToolsChanged(ByVal e As HtmlEventProperties)
+        Dim operation As String
+        operation = CStr(mToolsMenu.Properties.value)
+        mToolsMenu.Properties.value = ""
+        Select Case operation
+            Case "find": ShowSearchPanel False
+            Case "replace": ShowSearchPanel True
+            Case "dots"
+                mShowAsciiDots = Not mShowAsciiDots
+                If mShowAsciiDots Then
+                    mAsciiDotsOption.Properties.innerText = "Hide ASCII dots"
+                Else
+                    mAsciiDotsOption.Properties.innerText = "Show ASCII dots"
+                End If
+                RenderRows
+            Case "copy": CopySelection
+            Case "paste": PasteSelection
+            Case "all": SelectEveryByte
+            Case "delete": DeleteAtCursor False
+        End Select
+    End Sub
+
+    Private Sub SelectEveryByte()
+        If Not mReady Then Exit Sub
+        Call BreakTyping()
+        mAnchor = 0: mCursor = 0: mCaretNibble = 0
+        mSelStart = 0: mSelEnd = mBuffer.Length
+        RenderRows
+        SetMessage "All bytes selected."
+    End Sub
+
+    Private Sub DeleteAtCursor(ByVal backspace As Boolean)
+        If Not mReady Then Exit Sub
+        Dim at As Long, n As Long, emptyData() As Byte
+        at = mCursor
+        If mSelEnd > mSelStart Then
+            at = mSelStart: n = mSelEnd - mSelStart
+        ElseIf backspace And at > 0 Then
+            at = at - 1: n = 1
+        ElseIf Not backspace And at < mBuffer.Length Then
+            n = 1
+        End If
+        If n <= 0 Then Exit Sub
+        Call BreakTyping()
+        If mBuffer.Edit(at, n, emptyData, 0, mCursor, at) Then
+            mCaretNibble = 0
+            mCursor = at: mAnchor = at: mSelStart = at: mSelEnd = at
+            mStatusMessage = "Deleted " & CStr(n) & " byte(s)."
+            CommitEdit
+        End If
+    End Sub
+
+    Private Sub UndoEdit()
+        If Not mReady Then Exit Sub
+        Call BreakTyping()
+        If mBuffer.Undo(mCursor) Then
+            mCaretNibble = 0
+            mAnchor = mCursor: mSelStart = mCursor: mSelEnd = mCursor
+            mStatusMessage = "Undo."
+            CommitEdit
+        Else
+            SetMessage "Nothing to undo."
+        End If
+    End Sub
+
+    Private Sub RedoEdit()
+        If Not mReady Then Exit Sub
+        Call BreakTyping()
+        If mBuffer.Redo(mCursor) Then
+            mCaretNibble = 0
+            mAnchor = mCursor: mSelStart = mCursor: mSelEnd = mCursor
+            mStatusMessage = "Redo."
+            CommitEdit
+        Else
+            SetMessage "Nothing to redo."
+        End If
+    End Sub
+
+    Private Sub UndoClick(ByVal e As HtmlEventProperties)
+        UndoEdit
+    End Sub
+
+    Private Sub RedoClick(ByVal e As HtmlEventProperties)
+        RedoEdit
+    End Sub
+
+    Private Function VerticalVisualOffset(ByVal currentOffset As Long, ByVal rowDelta As Long) As Long
+        Dim rowNumber As Long, col As Long, destination As Long
+        rowNumber = (currentOffset \ mBytesPerRow) + rowDelta
+        If rowNumber < 0 Then Return 0
+        If rowNumber >= mCachedRowCount Then Return mBuffer.Length
+        col = VisualColumnOf(currentOffset)
+        destination = DisplayByteOffset(rowNumber, col)
+        If destination >= 0 Then Return destination
+        ' Short EOF rows can have fewer visible bytes than earlier rows.
+        Do While col > 0
+            col = col - 1
+            destination = DisplayByteOffset(rowNumber, col)
+            If destination >= 0 Then Return destination
+        Loop
+        Return MinLong(mBuffer.Length, rowNumber * mBytesPerRow)
+    End Function
+
+    Private Function LastVisualByteOfRow(ByVal rowNumber As Long) As Long
+        Dim j As Long, at As Long
+        For j = mBytesPerRow - 1 To 0 Step -1
+            at = DisplayByteOffset(rowNumber, j)
+            If at >= 0 Then Return at
+        Next
+        Return MinLong(mBuffer.Length, rowNumber * mBytesPerRow)
+    End Function
+
+    Private Sub EditorKeyDown(ByVal e As HtmlEventProperties)
+        If Not mReady Then Exit Sub
+        ' The IDE bridge sometimes reports the parent as the event target.
+        ' Trust the explicitly tracked input focus before interpreting any
+        ' keystroke as a hex/ASCII edit.
+        If mOffsetEditing Or mSearchEditing Then Exit Sub
+        Dim keyName As String, targetTag As String, targetId As String
+        Dim ctrl As Boolean, shift As Boolean
+        Dim destination As Long, d As Long, byteValue As Long
+        keyName = "": targetTag = "": targetId = ""
+        On Error Resume Next
+        keyName = CStr(e.key)
+        targetTag = UCase$(CStr(e.target.tagName))
+        targetId = CStr(e.target.id)
+        If Err.Number <> 0 Then targetTag = ""
+        Err.Clear
+        On Error GoTo 0
+        ' A focused scrollbar should keep its normal native keyboard action.
+        If targetId = "hex-y-scroll" Then Exit Sub
+        Select Case targetTag
+            Case "INPUT", "TEXTAREA", "SELECT", "OPTION", "BUTTON"
+                Exit Sub
+        End Select
+        SetGridFocus True
+        ctrl = EventFlag(e, "ctrl")
+        shift = EventFlag(e, "shift")
+        If ctrl Then
+            Select Case UCase$(keyName)
+                Case "Z": UndoEdit
+                Case "Y": RedoEdit
+                Case "A": SelectEveryByte
+                Case "C": CopySelection
+                Case "V": PasteSelection
+                Case "F"
+                    ShowSearchPanel False
+                    On Error Resume Next
+                    e.preventDefault
+                    On Error GoTo 0
+                Case "H"
+                    ShowSearchPanel True
+                    On Error Resume Next
+                    e.preventDefault
+                    On Error GoTo 0
+            End Select
+            Exit Sub
+        End If
+        destination = mCursor
+        Select Case keyName
+            Case "ArrowLeft"
+                If Not mAsciiMode And mCaretNibble = 1 Then
+                    mCaretNibble = 0
+                ElseIf Not mAsciiMode Then
+                    destination = NextVisualOffset(mCursor, -1)
+                    mCaretNibble = 1
+                Else
+                    destination = mCursor - 1
+                End If
+            Case "ArrowRight"
+                If Not mAsciiMode And mCaretNibble = 0 Then
+                    mCaretNibble = 1
+                ElseIf Not mAsciiMode Then
+                    destination = NextVisualOffset(mCursor, 1)
+                    mCaretNibble = 0
+                Else
+                    destination = mCursor + 1
+                End If
+            Case "ArrowUp"
+                If mAsciiMode Then
+                    destination = mCursor - mBytesPerRow
+                Else
+                    destination = VerticalVisualOffset(mCursor, -1)
+                End If
+            Case "ArrowDown"
+                If mAsciiMode Then
+                    destination = mCursor + mBytesPerRow
+                Else
+                    destination = VerticalVisualOffset(mCursor, 1)
+                End If
+            Case "PageUp"
+                If mAsciiMode Then
+                    destination = mCursor - mBytesPerRow * VisibleRowCapacity()
+                Else
+                    destination = VerticalVisualOffset(mCursor, -VisibleRowCapacity())
+                End If
+            Case "PageDown"
+                If mAsciiMode Then
+                    destination = mCursor + mBytesPerRow * VisibleRowCapacity()
+                Else
+                    destination = VerticalVisualOffset(mCursor, VisibleRowCapacity())
+                End If
+            Case "Home"
+                If mAsciiMode Then
+                    destination = (mCursor \ mBytesPerRow) * mBytesPerRow
+                Else
+                    destination = DisplayByteOffset(mCursor \ mBytesPerRow, 0)
+                End If
+                mCaretNibble = 0
+            Case "End"
+                If mAsciiMode Then
+                    destination = MinLong(mBuffer.Length, (mCursor \ mBytesPerRow) * mBytesPerRow + mBytesPerRow - 1)
+                Else
+                    destination = LastVisualByteOfRow(mCursor \ mBytesPerRow)
+                End If
+                mCaretNibble = 0
+            Case "Insert"
+                mInsertMode = Not mInsertMode
+                Call BreakTyping()
+                SyncModeButtons
+                UpdateStatus
+                Exit Sub
+            Case "Backspace": DeleteAtCursor True: Exit Sub
+            Case "Delete": DeleteAtCursor False: Exit Sub
+            Case "Escape"
+                Call BreakTyping()
+                UpdateSelection mCursor, False
+                Exit Sub
+            Case Else
+                If Len(keyName) <> 1 Then Exit Sub
+                If mAsciiMode Then
+                    byteValue = AscW(keyName)
+                    If byteValue >= 0 And byteValue <= 255 Then TypeByte byteValue
+                Else
+                    d = HexDigit(keyName)
+                    If d < 0 Then Exit Sub
+                    TypeHexNibble d
+                End If
+                Exit Sub
+        End Select
+        Call BreakTyping()
+        UpdateSelection destination, shift
+        ' The edit viewport has overflow-y:hidden, so Chromium has no native
+        ' vertical scrolling to apply after this callback. No delayed scroll
+        ' guard / correction is required (or desirable).
+        On Error Resume Next
+        e.preventDefault
+        On Error GoTo 0
+    End Sub
+End Class

@@ -1,0 +1,27 @@
+' ===== Further derived: GuardDog (Dog → GuardDog) =====
+Private Class GuardDog
+    Inherits Dog
+
+    Protected _onDuty As Boolean
+
+    Public Sub New(name As String, dob As Date, breed As String)
+        Dog.New(name, dob, breed)           ' we can explicitly call base constructors from within our constructor
+        _onDuty = True
+    End Sub
+
+    Public Property Get OnDuty() As Boolean
+        OnDuty = _onDuty
+    End Property
+    Public Property Let OnDuty(ByVal v As Boolean)
+        _onDuty = v
+    End Property
+
+    ' Multi-level override (overriding Dog's override):
+    Protected Function GetSound() As String Overrides Dog.GetSound
+        If _onDuty Then
+            GetSound = "WOOF!"
+        Else
+            GetSound = "woof"
+        End If
+    End Function
+End Class

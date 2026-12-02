@@ -1,0 +1,510 @@
+' DiffCompareIPC.twin
+' Local-machine, current-user named-pipe transport.
+' Only the IDE/UI thread invokes these helpers. All overlapped buffers remain
+' alive until GetOverlappedResult has confirmed completion or cancellation.
+Module DiffCompareIPC
+    Public Const DC_MAX_SLOTS As Long = 10
+    Public Const DC_MAX_TEXT_BYTES As Long = 16777216
+    Public Const DC_MAX_PATH_BYTES As Long = 32768
+    Public Const DC_MAX_PROJECT_BYTES As Long = 32768
+    Public Const DC_PIPE_PREFIX As String = "TB_DIFF_V2_"
+    Public Const DC_LEGACY_PREFIX As String = "TB_DIFF_V1_"
+    Public Const DC_CLIENT_DEADLINE_MS As Long = 2000
+    Public Const DC_SERVER_DEADLINE_MS As Long = 5000
+
+    Public Const DC_INVALID_HANDLE As LongPtr = -1
+    Public Const DC_FILE_FLAG_OVERLAPPED As Long = &H40000000
+    Public Const DC_PIPE_ACCESS_DUPLEX As Long = &H3
+    Public Const DC_GENERIC_WRITE As Long = &H40000000
+    Public Const DC_GENERIC_READ As Long = &H80000000
+    Public Const DC_PIPE_TYPE_BYTE As Long = &H0
+    Public Const DC_PIPE_WAIT As Long = &H0
+    Public Const DC_PIPE_REJECT_REMOTE_CLIENTS As Long = &H8
+    Public Const DC_OPEN_EXISTING As Long = 3
+    Public Const DC_ERROR_IO_PENDING As Long = 997
+    Public Const DC_ERROR_IO_INCOMPLETE As Long = 996
+    Public Const DC_ERROR_PIPE_CONNECTED As Long = 535
+    Public Const DC_WAIT_OBJECT_0 As Long = 0
+    Public Const DC_TOKEN_QUERY As Long = &H8
+    Public Const DC_SDDL_REVISION_1 As Long = 1
+
+    Public Type DC_OVERLAPPED
+        Internal As LongPtr
+        InternalHigh As LongPtr
+        Offset As Long
+        OffsetHigh As Long
+        hEvent As LongPtr
+    End Type
+
+    Public Type DC_SECURITY_ATTRIBUTES
+        nLength As Long
+        lpSecurityDescriptor As LongPtr
+        bInheritHandle As Long
+    End Type
+
+    Public Type DC_FIND_DATA
+        dwFileAttributes As Long
+        ftCreationTimeLow As Long
+        ftCreationTimeHigh As Long
+        ftLastAccessTimeLow As Long
+        ftLastAccessTimeHigh As Long
+        ftLastWriteTimeLow As Long
+        ftLastWriteTimeHigh As Long
+        nFileSizeHigh As Long
+        nFileSizeLow As Long
+        dwReserved0 As Long
+        dwReserved1 As Long
+        cFileName(0 To 519) As Byte
+        cAlternateFileName(0 To 27) As Byte
+    End Type
+
+    Public Declare PtrSafe Function DCGetCurrentProcessId Lib "kernel32" Alias "GetCurrentProcessId" () As Long
+    Public Declare PtrSafe Function DCGetCurrentProcess Lib "kernel32" Alias "GetCurrentProcess" () As LongPtr
+    Public Declare PtrSafe Function DCGetTickCount64 Lib "kernel32" Alias "GetTickCount64" () As LongLong
+    Public Declare PtrSafe Function DCCreateNamedPipe Lib "kernel32" Alias "CreateNamedPipeW" ( _
+        ByVal lpName As LongPtr, ByVal openMode As Long, ByVal pipeMode As Long, _
+        ByVal maxInstances As Long, ByVal outBuffer As Long, ByVal inBuffer As Long, _
+        ByVal defaultTimeout As Long, ByVal securityAttributes As LongPtr) As LongPtr
+    Public Declare PtrSafe Function DCConnectNamedPipe Lib "kernel32" Alias "ConnectNamedPipe" ( _
+        ByVal hPipe As LongPtr, ByRef overlapped As DC_OVERLAPPED) As Long
+    Public Declare PtrSafe Function DCGetOverlappedResult Lib "kernel32" Alias "GetOverlappedResult" ( _
+        ByVal hFile As LongPtr, ByRef overlapped As DC_OVERLAPPED, ByRef transferred As Long, _
+        ByVal wait As Long) As Long
+    Public Declare PtrSafe Function DCCreateEvent Lib "kernel32" Alias "CreateEventW" ( _
+        ByVal attrs As LongPtr, ByVal manualReset As Long, ByVal initialState As Long, _
+        ByVal name As LongPtr) As LongPtr
+    Public Declare PtrSafe Function DCResetEvent Lib "kernel32" Alias "ResetEvent" (ByVal hEvent As LongPtr) As Long
+    Public Declare PtrSafe Function DCCloseHandle Lib "kernel32" Alias "CloseHandle" (ByVal h As LongPtr) As Long
+    Public Declare PtrSafe Function DCDisconnectNamedPipe Lib "kernel32" Alias "DisconnectNamedPipe" (ByVal h As LongPtr) As Long
+    Public Declare PtrSafe Function DCWriteFile Lib "kernel32" Alias "WriteFile" ( _
+        ByVal h As LongPtr, ByVal buffer As LongPtr, ByVal count As Long, _
+        ByRef transferred As Long, ByRef ov As DC_OVERLAPPED) As Long
+    Public Declare PtrSafe Function DCReadFile Lib "kernel32" Alias "ReadFile" ( _
+        ByVal h As LongPtr, ByVal buffer As LongPtr, ByVal count As Long, _
+        ByRef transferred As Long, ByRef ov As DC_OVERLAPPED) As Long
+    Public Declare PtrSafe Function DCCreateFile Lib "kernel32" Alias "CreateFileW" ( _
+        ByVal name As LongPtr, ByVal access As Long, ByVal sharing As Long, _
+        ByVal attrs As LongPtr, ByVal disposition As Long, _
+        ByVal flags As Long, ByVal template As LongPtr) As LongPtr
+    Public Declare PtrSafe Function DCWaitForSingleObject Lib "kernel32" Alias "WaitForSingleObject" ( _
+        ByVal handle As LongPtr, ByVal milliseconds As Long) As Long
+    Public Declare PtrSafe Function DCCancelIoEx Lib "kernel32" Alias "CancelIoEx" ( _
+        ByVal handle As LongPtr, ByVal ov As LongPtr) As Long
+    Public Declare PtrSafe Function DCGetLastError Lib "kernel32" Alias "GetLastError" () As Long
+    Public Declare PtrSafe Function DCFindFirstFile Lib "kernel32" Alias "FindFirstFileW" ( _
+        ByVal spec As LongPtr, ByRef findData As DC_FIND_DATA) As LongPtr
+    Public Declare PtrSafe Function DCFindNextFile Lib "kernel32" Alias "FindNextFileW" ( _
+        ByVal searchHandle As LongPtr, ByRef findData As DC_FIND_DATA) As Long
+    Public Declare PtrSafe Function DCFindClose Lib "kernel32" Alias "FindClose" (ByVal searchHandle As LongPtr) As Long
+    Public Declare PtrSafe Function DCGetNamedPipeServerProcessId Lib "kernel32" Alias "GetNamedPipeServerProcessId" ( _
+        ByVal pipe As LongPtr, ByRef processId As Long) As Long
+    Public Declare PtrSafe Function DCOpenProcessToken Lib "advapi32" Alias "OpenProcessToken" ( _
+        ByVal process As LongPtr, ByVal access As Long, ByRef token As LongPtr) As Long
+    Public Declare PtrSafe Function DCGetTokenInformation Lib "advapi32" Alias "GetTokenInformation" ( _
+        ByVal token As LongPtr, ByVal infoClass As Long, ByVal buffer As LongPtr, _
+        ByVal bufferLength As Long, ByRef returnedLength As Long) As Long
+    Public Declare PtrSafe Function DCConvertSidToStringSid Lib "advapi32" Alias "ConvertSidToStringSidW" ( _
+        ByVal sid As LongPtr, ByRef stringSid As LongPtr) As Long
+    Public Declare PtrSafe Function DCConvertStringSecurityDescriptor Lib "advapi32" Alias "ConvertStringSecurityDescriptorToSecurityDescriptorW" ( _
+        ByVal securityString As LongPtr, ByVal revision As Long, _
+        ByRef securityDescriptor As LongPtr, ByVal securityDescriptorSize As LongPtr) As Long
+    Public Declare PtrSafe Function DCLocalFree Lib "kernel32" Alias "LocalFree" (ByVal address As LongPtr) As LongPtr
+    Public Declare PtrSafe Function DCCoCreateGuid Lib "ole32" Alias "CoCreateGuid" (ByVal guid As LongPtr) As Long
+    Public Declare PtrSafe Sub DCCopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByVal target As LongPtr, ByVal source As LongPtr, ByVal count As LongPtr)
+
+    Public Function DCBasename(ByVal path As String) As String
+        Dim s As String = Replace(path, "\", "/")
+        Dim p As Long = InStrRev(s, "/")
+        If p Then Return Mid$(s, p + 1)
+        Return s
+    End Function
+
+    Private Function DCSafePipePart(ByVal input As String, ByVal maxChars As Long) As String
+        Dim result As String = ""
+        Dim i As Long
+        For i = 1 To Len(input)
+            Dim c As String = Mid$(input, i, 1)
+            Dim u As Long = AscW(c) And &HFFFF&
+            If c = "\" Or c = "/" Or c = "~" Or c = "_" Or u < 32 Then c = "-"
+            result &= c
+            If Len(result) >= maxChars Then Exit For
+        Next
+        If Len(result) = 0 Then result = "(unnamed)"
+        Return result
+    End Function
+
+    ' Cryptographically random GUID, independent of PID, path and uptime.
+    Public Function DCNewSelectionId() As String
+        Dim guid(0 To 15) As Byte
+        If DCCoCreateGuid(VarPtr(guid(0))) <> 0 Then Err.Raise vbObjectError + 711, , "CoCreateGuid failed"
+        Dim result As String = ""
+        Dim i As Long
+        For i = 0 To 15
+            result &= Right$("0" & Hex$(guid(i)), 2)
+        Next
+        Return result
+    End Function
+
+    Public Function DCPipeLeaf(ByVal pid As Long, ByVal selectionId As String, _
+            ByVal projectName As String, ByVal path As String) As String
+        Return DC_PIPE_PREFIX & CStr(pid) & "_" & selectionId & "_" & _
+            DCSafePipePart(projectName, 70) & "~" & _
+            DCSafePipePart(DCBasename(path), 80)
+    End Function
+
+    Public Function DCProcessLabel(ByVal pid As Long, ByVal projectName As String, _
+            ByVal fileName As String) As String
+        Dim label As String = "[PROCESS " & CStr(pid) & "] "
+        If Len(projectName) Then label &= projectName & " "
+        Return label & fileName
+    End Function
+
+    Private Function DCValidPid(ByVal raw As String, ByRef pid As Long) As Boolean
+        If Len(raw) = 0 Or Len(raw) > 10 Then Return False
+        Dim n As Double = 0
+        Dim i As Long
+        For i = 1 To Len(raw)
+            Dim ch As String = Mid$(raw, i, 1)
+            If ch < "0" Or ch > "9" Then Return False
+            n = n * 10 + (AscW(ch) - AscW("0"))
+            If n > 2147483647# Then Return False
+        Next
+        If n < 1 Then Return False
+        pid = CLng(n)
+        Return True
+    End Function
+
+    Private Function DCValidSelectionId(ByVal token As String) As Boolean
+        If Len(token) <> 32 Then Return False
+        Dim i As Long
+        For i = 1 To 32
+            Dim c As String = Mid$(token, i, 1)
+            If Not ((c >= "0" And c <= "9") Or (c >= "A" And c <= "F")) Then Return False
+        Next
+        Return True
+    End Function
+
+    ' Returns display metadata and identity without opening the pipe.
+    ' Old V1 registrations are accepted for rolling upgrades.
+    Public Function DCParseLeaf(ByVal leaf As String, ByRef pid As Long, _
+            ByRef projectName As String, ByRef fileName As String, _
+            ByRef token As String) As Boolean
+        Dim suffix As String
+        Dim modern As Boolean
+        If Left$(leaf, Len(DC_PIPE_PREFIX)) = DC_PIPE_PREFIX Then
+            suffix = Mid$(leaf, Len(DC_PIPE_PREFIX) + 1)
+            modern = True
+        ElseIf Left$(leaf, Len(DC_LEGACY_PREFIX)) = DC_LEGACY_PREFIX Then
+            suffix = Mid$(leaf, Len(DC_LEGACY_PREFIX) + 1)
+            modern = False
+        Else
+            Return False
+        End If
+        If Len(leaf) > 240 Then Return False
+        Dim separator As Long = InStr(suffix, "_")
+        If separator < 2 Then Return False
+        If Not DCValidPid(Left$(suffix, separator - 1), pid) Then Return False
+        Dim payload As String = Mid$(suffix, separator + 1)
+        token = ""
+        If modern Then
+            Dim secondSeparator As Long = InStr(payload, "_")
+            If secondSeparator = 0 Then Return False
+            token = Left$(payload, secondSeparator - 1)
+            If Not DCValidSelectionId(token) Then Return False
+            payload = Mid$(payload, secondSeparator + 1)
+        End If
+        Dim delimiter As Long = InStr(payload, "~")
+        projectName = ""
+        fileName = payload
+        If delimiter > 0 Then
+            projectName = Left$(payload, delimiter - 1)
+            fileName = Mid$(payload, delimiter + 1)
+        End If
+        If Len(fileName) = 0 Or InStr(fileName, "\") Or InStr(fileName, "/") Then Return False
+        Return True
+    End Function
+
+    Public Function DCRemoteProjectFromLeaf(ByVal leaf As String) As String
+        Dim pid As Long
+        Dim projectName As String
+        Dim fileName As String
+        Dim token As String
+        If DCParseLeaf(leaf, pid, projectName, fileName, token) Then Return projectName
+        Return ""
+    End Function
+
+    Public Function DCPipePath(ByVal leaf As String) As String
+        Return "\\.\pipe\" & leaf
+    End Function
+
+    Public Function DCWinString(ByVal address As LongPtr) As String
+        Dim result As String = ""
+        Dim code As Integer
+        Dim i As Long
+        For i = 0 To 259
+            DCCopyMemory VarPtr(code), address + i * 2, 2
+            If code = 0 Then Exit For
+            result &= ChrW$(code)
+        Next
+        Return result
+    End Function
+
+    Private Sub DCScanPrefix(ByVal prefix As String, ByVal ownPid As Long, _
+            ByRef leaves() As String, ByRef labels() As String, _
+            ByRef pids() As Long, ByRef found As Long)
+        Dim fd As DC_FIND_DATA
+        Dim spec As String = DCPipePath(prefix & "*")
+        Dim h As LongPtr = DCFindFirstFile(StrPtr(spec), fd)
+        If h = DC_INVALID_HANDLE Then Return
+        On Error GoTo EndScan
+        Do
+            Dim leaf As String = DCWinString(VarPtr(fd.cFileName(0)))
+            Dim pid As Long
+            Dim projectName As String
+            Dim fileName As String
+            Dim token As String
+            If found < DC_MAX_SLOTS And DCParseLeaf(leaf, pid, projectName, fileName, token) Then
+                If pid <> ownPid Then
+                    leaves(found) = leaf
+                    labels(found) = DCProcessLabel(pid, projectName, fileName)
+                    pids(found) = pid
+                    found += 1
+                End If
+            End If
+        Loop While found < DC_MAX_SLOTS And DCFindNextFile(h, fd) <> 0
+    EndScan:
+        DCFindClose h
+    End Sub
+
+    Public Function DCDiscover(ByVal ownPid As Long, _
+            ByRef leaves() As String, ByRef labels() As String, ByRef pids() As Long) As Long
+        Dim found As Long = 0
+        DCScanPrefix DC_PIPE_PREFIX, ownPid, leaves, labels, pids, found
+        If found < DC_MAX_SLOTS Then DCScanPrefix DC_LEGACY_PREFIX, ownPid, leaves, labels, pids, found
+        Return found
+    End Function
+
+    ' Explicit current-user-only DACL; SYSTEM is permitted for OS administration.
+    ' The caller must LocalFree(securityDescriptor) after CreateNamedPipe returns.
+    Public Function DCPrivatePipeSecurity(ByRef attrs As DC_SECURITY_ATTRIBUTES, _
+            ByRef securityDescriptor As LongPtr) As Boolean
+        Dim token As LongPtr = 0
+        Dim sidText As LongPtr = 0
+        On Error GoTo Failure
+        If DCOpenProcessToken(DCGetCurrentProcess(), DC_TOKEN_QUERY, token) = 0 Then GoTo Failure
+        Dim info(0 To 511) As Byte
+        Dim required As Long
+        If DCGetTokenInformation(token, 1, VarPtr(info(0)), 512, required) = 0 Then GoTo Failure
+        Dim sid As LongPtr
+        DCCopyMemory VarPtr(sid), VarPtr(info(0)), LenB(sid)
+        If DCConvertSidToStringSid(sid, sidText) = 0 Then GoTo Failure
+        Dim sidString As String = DCWinStringLong(sidText)
+        Dim sddl As String = "D:P(A;;GA;;;" & sidString & ")(A;;GA;;;SY)"
+        If DCConvertStringSecurityDescriptor(StrPtr(sddl), DC_SDDL_REVISION_1, securityDescriptor, 0) = 0 Then GoTo Failure
+        attrs.nLength = LenB(attrs)
+        attrs.lpSecurityDescriptor = securityDescriptor
+        attrs.bInheritHandle = 0
+        DCLocalFree sidText
+        DCCloseHandle token
+        Return True
+    Failure:
+        If sidText <> 0 Then DCLocalFree sidText
+        If token <> 0 Then DCCloseHandle token
+        If securityDescriptor <> 0 Then
+            DCLocalFree securityDescriptor
+            securityDescriptor = 0
+        End If
+        Return False
+    End Function
+
+    Private Function DCWinStringLong(ByVal address As LongPtr) As String
+        Dim s As String = ""
+        Dim ch As Integer
+        Dim i As Long
+        For i = 0 To 1023
+            DCCopyMemory VarPtr(ch), address + i * 2, 2
+            If ch = 0 Then Exit For
+            s &= ChrW$(ch)
+        Next
+        Return s
+    End Function
+
+    ' V2 header: 4-byte DCPF2, three 32-bit UTF-16 byte lengths, and
+    ' 32-character UTF-16 selection GUID. Payload is path, project, text.
+    Public Function DCPacket(ByVal path As String, ByVal projectName As String, _
+            ByVal body As String, ByVal selectionId As String) As Byte()
+        Dim pathBytes As Long = Len(path) * 2
+        Dim projectBytes As Long = Len(projectName) * 2
+        Dim bodyBytes As Long = Len(body) * 2
+        If Not DCValidSelectionId(selectionId) Then Err.Raise vbObjectError + 712, , "Invalid selection identifier"
+        If pathBytes > DC_MAX_PATH_BYTES Or projectBytes > DC_MAX_PROJECT_BYTES Or _
+                bodyBytes > DC_MAX_TEXT_BYTES Then
+            Err.Raise vbObjectError + 700, , "Comparison source exceeds maximum transport size"
+        End If
+        Dim packet() As Byte
+        ReDim packet(0 To 79 + pathBytes + projectBytes + bodyBytes)
+        packet(0) = 68: packet(1) = 67: packet(2) = 70: packet(3) = 50
+        DCCopyMemory VarPtr(packet(4)), VarPtr(pathBytes), 4
+        DCCopyMemory VarPtr(packet(8)), VarPtr(projectBytes), 4
+        DCCopyMemory VarPtr(packet(12)), VarPtr(bodyBytes), 4
+        DCCopyMemory VarPtr(packet(16)), StrPtr(selectionId), 64
+        If pathBytes Then DCCopyMemory VarPtr(packet(80)), StrPtr(path), pathBytes
+        If projectBytes Then DCCopyMemory VarPtr(packet(80 + pathBytes)), StrPtr(projectName), projectBytes
+        If bodyBytes Then DCCopyMemory VarPtr(packet(80 + pathBytes + projectBytes)), StrPtr(body), bodyBytes
+        Return packet
+    End Function
+
+    ' Never free a pending OVERLAPPED or buffer. If the time limit is reached,
+    ' cancel and wait for the kernel to finish cancellation before returning.
+    Public Sub DCDrainCancelled(ByVal h As LongPtr, ByRef ov As DC_OVERLAPPED)
+        DCCancelIoEx h, VarPtr(ov)
+        Dim transferred As Long
+        DCGetOverlappedResult h, ov, transferred, 1
+    End Sub
+
+    Private Function DCRemaining(ByVal deadline As LongLong) As Long
+        Dim remaining As LongLong = deadline - DCGetTickCount64()
+        If remaining <= 0 Then Return 0
+        If remaining > 2000 Then Return 2000
+        Return CLng(remaining)
+    End Function
+
+    Private Function DCReadExact(ByVal h As LongPtr, ByVal ptr As LongPtr, _
+            ByVal count As Long, ByVal deadline As LongLong) As Boolean
+        If count = 0 Then Return True
+        Dim e As LongPtr = DCCreateEvent(0, 1, 0, 0)
+        If e = 0 Then Return False
+        Dim ov As DC_OVERLAPPED
+        ov.hEvent = e
+        Dim done As Long = 0
+        Dim got As Long
+        Dim success As Boolean = True
+        Do While done < count
+            Dim waitMs As Long = DCRemaining(deadline)
+            If waitMs = 0 Then
+                success = False
+                Exit Do
+            End If
+            DCResetEvent e
+            ov.Internal = 0: ov.InternalHigh = 0
+            ov.Offset = 0: ov.OffsetHigh = 0
+            got = 0
+            Dim ok As Long = DCReadFile(h, ptr + done, count - done, got, ov)
+            If ok = 0 Then
+                If DCGetLastError() <> DC_ERROR_IO_PENDING Then
+                    success = False
+                    Exit Do
+                End If
+                If DCWaitForSingleObject(e, waitMs) <> DC_WAIT_OBJECT_0 Then
+                    DCDrainCancelled h, ov
+                    success = False
+                    Exit Do
+                End If
+                If DCGetOverlappedResult(h, ov, got, 0) = 0 Then
+                    success = False
+                    Exit Do
+                End If
+            End If
+            If got <= 0 Then
+                success = False
+                Exit Do
+            End If
+            done += got
+        Loop
+        DCCloseHandle e
+        Return success
+    End Function
+
+    Private Function DCSendAck(ByVal h As LongPtr, ByVal deadline As LongLong) As Boolean
+        Dim e As LongPtr = DCCreateEvent(0, 1, 0, 0)
+        If e = 0 Then Return False
+        Dim ov As DC_OVERLAPPED
+        ov.hEvent = e
+        Dim ack As Byte = 1
+        Dim transferred As Long
+        Dim ok As Long = DCWriteFile(h, VarPtr(ack), 1, transferred, ov)
+        If ok = 0 And DCGetLastError() = DC_ERROR_IO_PENDING Then
+            Dim waitMs As Long = DCRemaining(deadline)
+            If waitMs > 0 And DCWaitForSingleObject(e, waitMs) = DC_WAIT_OBJECT_0 Then
+                ok = DCGetOverlappedResult(h, ov, transferred, 0)
+            Else
+                DCDrainCancelled h, ov
+                ok = 0
+            End If
+        End If
+        DCCloseHandle e
+        Return (ok <> 0 And transferred = 1)
+    End Function
+
+    Public Function DCReadRemote(ByVal leaf As String, ByVal expectedPid As Long, _
+            ByRef path As String, ByRef content As String, _
+            ByRef projectName As String, ByRef ackSucceeded As Boolean) As Boolean
+        On Error GoTo ReadFailure
+        ackSucceeded = False
+        path = "": content = "": projectName = ""
+        Dim parsedPid As Long
+        Dim parsedProject As String
+        Dim parsedFile As String
+        Dim expectedToken As String
+        If Not DCParseLeaf(leaf, parsedPid, parsedProject, parsedFile, expectedToken) Then Return False
+        If parsedPid <> expectedPid Then Return False
+        Dim deadline As LongLong = DCGetTickCount64() + DC_CLIENT_DEADLINE_MS
+        Dim pipeName As String = DCPipePath(leaf)
+        ' CreateFile is a single non-waiting attempt. A busy endpoint fails promptly.
+        Dim h As LongPtr = DCCreateFile(StrPtr(pipeName), DC_GENERIC_READ Or DC_GENERIC_WRITE, 0, 0, _
+            DC_OPEN_EXISTING, DC_FILE_FLAG_OVERLAPPED, 0)
+        If h = DC_INVALID_HANDLE Then Return False
+        Dim actualPid As Long = 0
+        If DCGetNamedPipeServerProcessId(h, actualPid) = 0 Or actualPid <> expectedPid Then GoTo ReadFailure
+        Dim header(0 To 15) As Byte
+        If Not DCReadExact(h, VarPtr(header(0)), 4, deadline) Then GoTo ReadFailure
+        If header(0) <> 68 Or header(1) <> 67 Or header(2) <> 70 Then GoTo ReadFailure
+        Dim modern As Boolean = (header(3) = 50)
+        If modern <> (Len(expectedToken) <> 0) Then GoTo ReadFailure
+        If Not modern And header(3) <> 49 Then GoTo ReadFailure
+        Dim rest As Long = IIf(modern, 12, 8)
+        If Not DCReadExact(h, VarPtr(header(4)), rest, deadline) Then GoTo ReadFailure
+        Dim pathBytes As Long
+        Dim contentBytes As Long
+        Dim projectBytes As Long = 0
+        DCCopyMemory VarPtr(pathBytes), VarPtr(header(4)), 4
+        If modern Then
+            DCCopyMemory VarPtr(projectBytes), VarPtr(header(8)), 4
+            DCCopyMemory VarPtr(contentBytes), VarPtr(header(12)), 4
+        Else
+            DCCopyMemory VarPtr(contentBytes), VarPtr(header(8)), 4
+        End If
+        If pathBytes < 0 Or pathBytes > DC_MAX_PATH_BYTES Or (pathBytes Mod 2) <> 0 Then GoTo ReadFailure
+        If projectBytes < 0 Or projectBytes > DC_MAX_PROJECT_BYTES Or (projectBytes Mod 2) <> 0 Then GoTo ReadFailure
+        If contentBytes < 0 Or contentBytes > DC_MAX_TEXT_BYTES Or (contentBytes Mod 2) <> 0 Then GoTo ReadFailure
+        If modern Then
+            Dim token As String = String$(32, vbNullChar)
+            If Not DCReadExact(h, StrPtr(token), 64, deadline) Then GoTo ReadFailure
+            If token <> expectedToken Then GoTo ReadFailure
+        End If
+        Dim total As Long = pathBytes + projectBytes + contentBytes
+        Dim bytes() As Byte
+        If total > 0 Then
+            ReDim bytes(0 To total - 1)
+            If Not DCReadExact(h, VarPtr(bytes(0)), total, deadline) Then GoTo ReadFailure
+        End If
+        path = String$(pathBytes \ 2, vbNullChar)
+        projectName = String$(projectBytes \ 2, vbNullChar)
+        content = String$(contentBytes \ 2, vbNullChar)
+        Dim offset As Long = 0
+        If pathBytes Then DCCopyMemory StrPtr(path), VarPtr(bytes(offset)), pathBytes
+        offset += pathBytes
+        If projectBytes Then DCCopyMemory StrPtr(projectName), VarPtr(bytes(offset)), projectBytes
+        offset += projectBytes
+        If contentBytes Then DCCopyMemory StrPtr(content), VarPtr(bytes(offset)), contentBytes
+        If Not modern Then projectName = parsedProject
+        ackSucceeded = DCSendAck(h, deadline)
+        DCCloseHandle h
+        Return True
+    ReadFailure:
+        If h <> 0 And h <> DC_INVALID_HANDLE Then DCCloseHandle h
+        path = "": content = "": projectName = ""
+        Return False
+    End Function
+End Module

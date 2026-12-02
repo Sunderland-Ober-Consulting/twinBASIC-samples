@@ -1,0 +1,14 @@
+[COMCreatable(False)]
+Class DataExplorerFactory
+    Implements DesignerFactory
+
+    Private Addin As DataExplorerAddin
+
+    Public Sub New(ByVal Addin As DataExplorerAddin)
+        Set Me.Addin = Addin
+    End Sub
+
+    Private Function DesignerFactory_CreateDesigner() As Designer
+        Return New DataExplorerDesigner(Addin)
+    End Function
+End Class

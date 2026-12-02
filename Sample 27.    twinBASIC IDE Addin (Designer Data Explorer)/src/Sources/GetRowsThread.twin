@@ -1,0 +1,540 @@
+' Immutable materialised rows for the current non-paged view.  Only plain String
+' values are shared across workers, NEVER an ADO Connection or Recordset.
+' Access is serialised with a Windows mutex.  The first caller builds the cache
+' and concurrent onGetRows requests wait for it rather than opening the source
+' a second time.  Paging does not use this cache.
+Module DataExplorerNonPagedCache
+    Public CachedViewKey As String
+    Public CachedViewRows() As String
+    Public CachedViewCount As Long
+End Module
+
+' The only background worker used by the read-only Hypergrid.
+' Paged requests own an ADO connection and recordset; non-paged requests
+' share immutable materialised row JSON, never a COM recordset or UI object.
+' FIXME later we should use a thread pool
+[COMCreatable(False)]
+Class GetRowsThread
+    Public StartPos As Long
+    Public EndPos As Long
+    Public AsyncResolver As AsyncResultResolver
+    Public SelfKeepAlive As GetRowsThread
+
+    Private mSqlPaged As Boolean
+    Private mRowCount As Long
+    Private mOrderKey As String
+    Private mConnectionString As String
+    Private mPagedSelect As String
+    Private mSqlText As String
+    Private mTableName As String
+    Private mQueryName As String
+    Private mQuote As String
+    Private mSortJson As String
+    Private mFiltersJson As String
+    Private mPagePredicate As String
+    Private mPageOrder As String
+    Private mCacheKey As String
+
+    Public Sub SetupGlobals(ByVal isPaged As Boolean, ByVal rowCount As Long, _
+            ByVal orderKey As String, ByVal connectionString As String, _
+            ByVal pagedSelect As String, ByVal sqlText As String, _
+            ByVal tableName As String, ByVal queryName As String, ByVal quoteChar As String, _
+            ByVal sortJson As String, ByVal filtersJson As String, _
+            ByVal pagePredicate As String, ByVal pageOrder As String, _
+            ByVal cacheKey As String)
+        mSqlPaged = isPaged
+        mRowCount = rowCount
+        mOrderKey = orderKey
+        mConnectionString = connectionString
+        mPagedSelect = pagedSelect
+        mSqlText = sqlText
+        mTableName = tableName
+        mQueryName = queryName
+        mQuote = quoteChar
+        mSortJson = sortJson
+        mFiltersJson = filtersJson
+        mPagePredicate = pagePredicate
+        mPageOrder = pageOrder
+        mCacheKey = cacheKey
+    End Sub
+
+    ' Worker receives immutable JSON snapshots so in-flight page requests use one view.
+    Private Sub ApplyWorkerViewTo(ByVal target As ADODB.Recordset, ByVal sortSettings As Dictionary, ByVal filterSettings As Dictionary)
+        If target Is Nothing Then Return
+        target.Filter = adFilterNone
+        target.Sort = ""
+        Dim criteria As String = ""
+        Dim key As Variant
+        If Not filterSettings Is Nothing Then
+            For Each key In filterSettings.Keys
+                Dim name As String = CStr(key)
+                ' Legacy filters are plain strings. New filters are dictionaries:
+                ' {"op":"contains|equals|notEquals|startsWith|endsWith|gt|gte|lt|lte|isNull|isNotNull", "value":"..."}.
+                Dim spec As Dictionary = Nothing
+                On Error Resume Next
+                Set spec = filterSettings.Item(key)
+                Err.Clear
+                On Error GoTo 0
+                Dim value As String = ""
+                Dim operation As String = ""
+                If Not spec Is Nothing Then
+                    On Error Resume Next
+                    value = CStr(spec.Item("value"))
+                    operation = CStr(spec.Item("op"))
+                    Err.Clear
+                    On Error GoTo 0
+                Else
+                    value = CStr(filterSettings.Item(key))
+                End If
+                Dim fld As ADODB.Field = target.Fields.Item(name)
+                Dim kind As String = GetTabulatorFieldType(fld.Type)
+                If Len(operation) = 0 Then
+                    If kind = "string" Or kind = "text" Then
+                        operation = "contains"
+                    Else
+                        operation = "equals"
+                    End If
+                End If
+                If Len(value) Or operation = "isNull" Or operation = "isNotNull" Then
+                    Dim item As String = ""
+                    Dim fieldName As String = "[" & Replace(name, "]", "]]") & "]"
+                    If operation = "isNull" Then
+                        item = fieldName & " IS NULL"
+                    ElseIf operation = "isNotNull" Then
+                        item = fieldName & " IS NOT NULL"
+                    Else
+                        Dim comparison As String = ""
+                        Select Case operation
+                            Case "equals": comparison = " = "
+                            Case "notEquals": comparison = " <> "
+                            Case "gt": comparison = " > "
+                            Case "gte": comparison = " >= "
+                            Case "lt": comparison = " < "
+                            Case "lte": comparison = " <= "
+                            Case "contains", "startsWith", "endsWith"
+                                If kind <> "string" And kind <> "text" Then Err.Raise vbObjectError + 239, , "Text filter operator not supported for " & name
+                            Case Else
+                                Err.Raise vbObjectError + 238, , "Unknown filter operator for " & name & ": " & operation
+                        End Select
+                        Select Case kind
+                            Case "string", "text"
+                                If operation = "contains" Or operation = "startsWith" Or operation = "endsWith" Then
+                                    Dim escaped As String = Replace(Replace(Replace(value, "'", "''"), "%", "[%]"), "_", "[_]")
+                                    If operation = "contains" Or operation = "endsWith" Then escaped = "%" & escaped
+                                    If operation = "contains" Or operation = "startsWith" Then escaped &= "%"
+                                    item = fieldName & " LIKE '" & escaped & "'"
+                                Else
+                                    item = fieldName & comparison & "'" & Replace(value, "'", "''") & "'"
+                                End If
+                            Case "boolean"
+                                If operation <> "equals" And operation <> "notEquals" Then Err.Raise vbObjectError + 240, , "Invalid Boolean filter operator for " & name
+                                Dim lowered As String = LCase$(Trim$(value))
+                                If lowered = "true" Or lowered = "yes" Or lowered = "1" Then
+                                    item = fieldName & comparison & "True"
+                                ElseIf lowered = "false" Or lowered = "no" Or lowered = "0" Then
+                                    item = fieldName & comparison & "False"
+                                Else
+                                    Err.Raise vbObjectError + 231, , "Boolean filter must be Yes or No"
+                                End If
+                            Case "number"
+                                If Not IsNumeric(value) Then Err.Raise vbObjectError + 232, , "Numeric filter expected for " & name
+                                item = fieldName & comparison & Replace(value, ",", ".")
+                            Case "datetime"
+                                If Not IsDate(value) Then Err.Raise vbObjectError + 234, , "Date/time filter expected for " & name
+                                item = fieldName & comparison & "#" & CStr(CDate(value)) & "#"
+                            Case Else
+                                If operation <> "equals" And operation <> "notEquals" Then Err.Raise vbObjectError + 241, , "Unsupported filter operator for " & name
+                                item = fieldName & comparison & "'" & Replace(value, "'", "''") & "'"
+                        End Select
+                    End If
+                    If Len(criteria) Then criteria &= " AND "
+                    criteria &= "(" & item & ")"
+                End If
+            Next
+        End If
+        If Len(criteria) Then target.Filter = criteria
+        If Not sortSettings Is Nothing Then
+            Dim sortField As String = ""
+            Dim direction As String = "ASC"
+            On Error Resume Next
+            sortField = CStr(sortSettings.Item("field"))
+            direction = UCase$(CStr(sortSettings.Item("direction")))
+            Err.Clear
+            On Error GoTo 0
+            If Len(sortField) Then
+                If direction <> "DESC" Then direction = "ASC"
+                Dim selectedSortField As ADODB.Field = target.Fields.Item(sortField)
+                If selectedSortField.Type = adLongVarWChar Or selectedSortField.Type = adLongVarChar Then
+                    Err.Raise vbObjectError + 236, , "This long-text/Memo column cannot be sorted by the ADO client cursor. Use a short-text field or a server-side query."
+                End If
+                On Error Resume Next
+                target.Sort = "[" & Replace(sortField, "]", "]]") & "] " & direction
+                If Err.Number <> 0 Then
+                    Err.Clear
+                    target.Sort = sortField & " " & direction
+                End If
+                If Err.Number <> 0 Then
+                    Dim sortErrorText As String = Err.Description
+                    Err.Clear
+                    On Error GoTo 0
+                    Err.Raise vbObjectError + 237, , "ADO cannot sort '" & sortField & "': " & sortErrorText
+                End If
+            End If
+        End If
+    End Sub
+
+    Private Function WorkerSqlPagePredicate(ByVal filters As Dictionary, ByVal metadata As ADODB.Recordset) As String
+        Dim output As String = ""
+        If filters Is Nothing Then Return output
+        Dim key As Variant
+        For Each key In filters.Keys
+            Dim f As ADODB.Field = metadata.Fields.Item(CStr(key))
+            Dim column As String = "[" & Replace(f.Name, "]", "]]") & "]"
+            Dim spec As Dictionary = Nothing
+            On Error Resume Next
+            Set spec = filters.Item(key)
+            Err.Clear
+            On Error GoTo 0
+            Dim operation As String = ""
+            Dim value As String = ""
+            If spec Is Nothing Then
+                value = CStr(filters.Item(key))
+            Else
+                operation = CStr(spec.Item("op"))
+                If operation <> "isNull" And operation <> "isNotNull" Then value = CStr(spec.Item("value"))
+            End If
+            If Len(operation) = 0 Then operation = IIf(GetTabulatorFieldType(f.Type) = "string", "contains", "equals")
+            Dim kind As String = GetTabulatorFieldType(f.Type)
+            Dim expression As String = ""
+            Dim quotedValue As String = "N'" & Replace(value, "'", "''") & "'"
+            If operation = "isNull" Then
+                expression = column & " IS NULL"
+            ElseIf operation = "isNotNull" Then
+                expression = column & " IS NOT NULL"
+            Else
+                Dim literal As String = quotedValue
+                If kind = "number" Or kind = "decimal" Or kind = "integer64" Then
+                    If Not IsNumeric(value) Then Err.Raise vbObjectError + 521, , "Invalid numeric filter for " & f.Name
+                    literal = "TRY_CONVERT(decimal(38,10), " & quotedValue & ")"
+                ElseIf kind = "boolean" Then
+                    Select Case LCase$(value)
+                        Case "true", "yes", "1": literal = "1"
+                        Case "false", "no", "0": literal = "0"
+                        Case Else: Err.Raise vbObjectError + 522, , "Invalid Boolean filter for " & f.Name
+                    End Select
+                ElseIf kind = "datetime" Then
+                    literal = "TRY_CONVERT(datetime2, " & quotedValue & ")"
+                End If
+                Select Case operation
+                    Case "equals": expression = column & " = " & literal
+                    Case "notEquals": expression = column & " <> " & literal
+                    Case "gt": expression = column & " > " & literal
+                    Case "gte": expression = column & " >= " & literal
+                    Case "lt": expression = column & " < " & literal
+                    Case "lte": expression = column & " <= " & literal
+                    Case "contains", "startsWith", "endsWith"
+                        If kind <> "string" Then Err.Raise vbObjectError + 523, , "Text filter requested for non-text field " & f.Name
+                        ' Escape LIKE wildcards; backslash is our explicit escape character.
+                        Dim escaped As String = Replace(Replace(Replace(Replace(value, "\", "\\"), "%", "\%"), "_", "\_"), "[", "[[]")
+                        Select Case operation
+                            Case "contains": escaped = "%" & escaped & "%"
+                            Case "startsWith": escaped &= "%"
+                            Case "endsWith": escaped = "%" & escaped
+                        End Select
+                        expression = column & " LIKE N'" & Replace(escaped, "'", "''") & "' ESCAPE '\'"
+                    Case Else: Err.Raise vbObjectError + 524, , "Unsupported filter operation: " & operation
+                End Select
+            End If
+            If Len(expression) Then
+                If Len(output) Then output &= " AND "
+                output &= "(" & expression & ")"
+            End If
+        Next
+        If Len(output) Then output = " WHERE " & output
+        Return output
+    End Function
+
+    ' Every worker gets a separately opened mutex HANDLE for one process-wide
+    ' cache.  The kernel mutex handles races while two requests start together.
+    ' Keep it held throughout cache construction, so no other request can
+    ' publish or read a partially built row array.
+    Private DeclareWide PtrSafe Function CreateMutexW Lib "kernel32" ( _
+        ByVal lpMutexAttributes As LongPtr, ByVal bInitialOwner As Long, _
+        ByVal lpName As String) As LongPtr
+    Private DeclareWide PtrSafe Function GetCurrentProcessId Lib "kernel32" () As Long
+    Private DeclareWide PtrSafe Function WaitForSingleObject Lib "kernel32" ( _
+        ByVal hHandle As LongPtr, ByVal dwMilliseconds As Long) As Long
+    Private DeclareWide PtrSafe Function ReleaseMutex Lib "kernel32" (ByVal hMutex As LongPtr) As Long
+
+    ' First non-paged access materialises the filtered/sorted view ONCE.
+    ' Subsequent requests, including Copy Selected/All, concatenate just the
+    ' requested cached JSON rows without reconnecting or touching ADO.
+    Private Function ReadCachedRange(ByVal first As Long, ByVal finish As Long) As String
+        Dim mutex As LongPtr = 0
+        Dim locked As Boolean = False
+        Dim conn As ADODB.Connection = Nothing
+        Dim cursor As ADODB.Recordset = Nothing
+        On Error GoTo CacheError
+        mutex = CreateMutexW(vbNullPtr, 0, _
+            "Local\tBDataExplorerRows_" & CStr(GetCurrentProcessId()))
+        If mutex = 0 Then Err.Raise vbObjectError + 641, , "Unable to create row-cache mutex"
+        Dim waitCode As Long = WaitForSingleObject(mutex, -1)
+        If waitCode <> 0 And waitCode <> 128 Then _
+            Err.Raise vbObjectError + 642, , "Unable to lock row cache"
+        locked = True
+
+        If CachedViewKey <> mCacheKey Or CachedViewCount <> mRowCount Then
+            ' Stage a COMPLETE new cache before publishing its key.  A failed
+            ' query cannot leave a half-valid cache behind.
+            Dim built() As String
+            ReDim built(0 To mRowCount - 1)
+            Set conn = New ADODB.Connection
+            conn.Open mConnectionString
+            Set cursor = New ADODB.Recordset
+            cursor.CursorLocation = adUseClient
+            Dim sql As String = mSqlText
+            If Len(mQueryName) Then
+                sql = mQueryName
+            ElseIf Len(mTableName) Then
+                sql = "SELECT * FROM " & QuoteDataExplorerIdentifier(mTableName, mQuote)
+            End If
+            cursor.Open sql, conn, adOpenStatic, adLockReadOnly
+            Dim sortSettings As Dictionary = JsonConverter.ParseJson(mSortJson)
+            Dim filterSettings As Dictionary = JsonConverter.ParseJson(mFiltersJson)
+            ApplyWorkerViewTo cursor, sortSettings, filterSettings
+            If mRowCount > 0 Then cursor.MoveFirst
+            Dim fieldCount As Long = cursor.Fields.Count
+            Dim types() As Long
+            ReDim types(0 To fieldCount - 1)
+            Dim j As Long
+            For j = 0 To fieldCount - 1
+                types(j) = cursor.Fields.Item(j).Type
+            Next
+            Dim rowIndex As Long = 0
+            Do While rowIndex < mRowCount
+                Dim take As Long = mRowCount - rowIndex
+                If take > 256 Then take = 256
+                Dim bulk As Variant = cursor.GetRows(take)
+                If Not IsArray(bulk) Then _
+                    Err.Raise vbObjectError + 643, , "Datasource changed while caching rows"
+                Dim fieldBase As Long = LBound(bulk, 1)
+                Dim rowBase As Long = LBound(bulk, 2)
+                Dim returned As Long = UBound(bulk, 2) - rowBase + 1
+                If returned <> take Or UBound(bulk, 1) - fieldBase + 1 <> fieldCount Then _
+                    Err.Raise vbObjectError + 644, , "Datasource row/field count changed while caching"
+                Dim i As Long
+                For i = 0 To returned - 1
+                    Dim values() As Variant
+                    ReDim values(0 To fieldCount - 1)
+                    For j = 0 To fieldCount - 1
+                        Dim v As Variant = bulk(fieldBase + j, rowBase + i)
+                        If IsNull(v) Then
+                            values(j) = Null
+                        Else
+                            Select Case types(j)
+                                Case adBoolean
+                                    values(j) = CBool(v)
+                                Case adTinyInt, adUnsignedTinyInt, adSmallInt, adUnsignedSmallInt, adInteger
+                                    values(j) = CLng(v)
+                                Case adUnsignedInt
+                                    values(j) = CDbl(v)
+                                Case adBinary, adVarBinary, adLongVarBinary
+                                    values(j) = "[binary data]"
+                                Case Else
+                                    values(j) = CStr(v)
+                            End Select
+                        End If
+                    Next
+                    built(rowIndex + i) = JsonConverter.ConvertToJson(values)
+                Next
+                rowIndex += returned
+            Loop
+            cursor.Close
+            conn.Close
+            Set cursor = Nothing
+            Set conn = Nothing
+            ReDim CachedViewRows(0 To mRowCount - 1)
+            Dim copyIndex As Long
+            For copyIndex = 0 To mRowCount - 1
+                CachedViewRows(copyIndex) = built(copyIndex)
+            Next
+            CachedViewCount = mRowCount
+            CachedViewKey = mCacheKey
+        End If
+
+        ' Build one wire-format JSON array.  A page requires no ADO or JSON
+        ' parsing: every cache row is already a positional JSON array.
+        Dim output As String = "["
+        Dim row As Long
+        For row = first To finish - 1
+            If row > first Then output &= ","
+            output &= CachedViewRows(row)
+        Next
+        output &= "]"
+        ReleaseMutex mutex
+        locked = False
+        CloseHandle mutex
+        Return output
+    CacheError:
+        Dim failureText As String = Err.Description
+        On Error Resume Next
+        If Not cursor Is Nothing Then
+            If cursor.State = adStateOpen Then cursor.Close
+        End If
+        If Not conn Is Nothing Then
+            If conn.State = adStateOpen Then conn.Close
+        End If
+        If locked Then ReleaseMutex mutex
+        If mutex <> 0 Then CloseHandle mutex
+        Err.Clear
+        On Error GoTo 0
+        Err.Raise vbObjectError + 645, , failureText
+    End Function
+
+    ' This function also serves the read-only tB clipboard implementation.
+    ' Its wire result is [[value, null, value], ...], not dictionaries.
+    Public Function ReadRange(ByVal first As Long, ByVal finish As Long) As String
+        On Error GoTo ReadFailed
+        If first < 0 Or finish <= first Or finish > mRowCount Then _
+            Err.Raise vbObjectError + 631, , "Invalid record range"
+        If Not mSqlPaged Then Return ReadCachedRange(first, finish)
+        Dim requested As Long = finish - first
+        Dim sortSettings As Dictionary = Nothing
+        Dim filterSettings As Dictionary = Nothing
+        If Not mSqlPaged Then
+            Set sortSettings = JsonConverter.ParseJson(mSortJson)
+            Set filterSettings = JsonConverter.ParseJson(mFiltersJson)
+        End If
+        Dim conn As ADODB.Connection = Nothing
+        Dim cursor As ADODB.Recordset = Nothing
+        Set conn = New ADODB.Connection
+        conn.Open mConnectionString
+        Set cursor = New ADODB.Recordset
+        cursor.CursorLocation = adUseClient
+        Dim sql As String = ""
+        If mSqlPaged Then
+            ' Use validated view SQL from the designer thread. This keeps the
+            ' original single-query paged GetRows path and avoids an extra
+            ' TOP (0) metadata query inside the background worker.
+            sql = "SELECT * FROM (" & mPagedSelect & ") AS [_de_src]" & _
+                mPagePredicate & " ORDER BY " & mPageOrder & _
+                " OFFSET " & CStr(first) & " ROWS FETCH NEXT " & _
+                CStr(requested) & " ROWS ONLY"
+        ElseIf Len(mQueryName) Then
+            sql = mQueryName
+        ElseIf Len(mTableName) Then
+            ' Reuse the existing dialect-aware identifier quoting helper.
+            ' A square-bracket quote uses [name], not [name[.
+            sql = "SELECT * FROM " & QuoteDataExplorerIdentifier(mTableName, mQuote)
+        Else
+            sql = mSqlText
+        End If
+        cursor.Open sql, conn, adOpenStatic, adLockReadOnly
+        If Not mSqlPaged Then
+            ApplyWorkerViewTo cursor, sortSettings, filterSettings
+            cursor.AbsolutePosition = first + 1
+        End If
+        Dim bulk As Variant = cursor.GetRows(requested)
+        Dim actual As Long = 0
+        Dim fieldBase As Long = 0
+        Dim rowBase As Long = 0
+        Dim fieldCount As Long = cursor.Fields.Count
+        If IsArray(bulk) Then
+            fieldBase = LBound(bulk, 1)
+            rowBase = LBound(bulk, 2)
+            actual = UBound(bulk, 2) - rowBase + 1
+            If UBound(bulk, 1) - fieldBase + 1 <> fieldCount Then _
+                Err.Raise vbObjectError + 632, , "Field count changed while fetching"
+        End If
+        If actual <> requested Then Err.Raise vbObjectError + 633, , "Datasource changed; Refresh to update the record count"
+
+        Dim records() As Variant
+        ReDim records(0 To actual - 1)
+        Dim i As Long
+        Dim j As Long
+        For i = 0 To actual - 1
+            Dim values() As Variant
+            ReDim values(0 To fieldCount - 1)
+            For j = 0 To fieldCount - 1
+                Dim field As ADODB.Field = cursor.Fields.Item(j)
+                Dim v As Variant = bulk(fieldBase + j, rowBase + i)
+                If IsNull(v) Then
+                    values(j) = Null
+                Else
+                    Select Case field.Type
+                        Case adBoolean
+                            values(j) = CBool(v)
+                        Case adTinyInt, adUnsignedTinyInt, adSmallInt, adUnsignedSmallInt, adInteger
+                            values(j) = CLng(v)
+                        Case adUnsignedInt
+                            values(j) = CDbl(v)
+                        Case adBinary, adVarBinary, adLongVarBinary
+                            values(j) = "[binary data]"
+                        Case Else
+                            values(j) = CStr(v)
+                    End Select
+                End If
+            Next
+            records(i) = values
+        Next
+        cursor.Close
+        conn.Close
+        Return JsonConverter.ConvertToJson(records)
+    ReadFailed:
+        Dim errorText As String = Err.Description
+        On Error Resume Next
+        If Not cursor Is Nothing Then
+            If cursor.State = adStateOpen Then cursor.Close
+        End If
+        If Not conn Is Nothing Then
+            If conn.State = adStateOpen Then conn.Close
+        End If
+        Err.Clear
+        On Error GoTo 0
+        Err.Raise vbObjectError + 634, , errorText
+    End Function
+
+    Private DeclareWide PtrSafe Function CreateThread Lib "kernel32" (ByVal lpThreadAttributes As LongPtr, _
+        ByVal dwStackSize As LongPtr, ByVal lpStartAddress As LongPtr, ByRef lpParameter As Any, _
+        ByVal dwCreationFlags As Long, ByRef lpThreadId As Long) As LongPtr
+    Private DeclareWide PtrSafe Function CloseHandle Lib "kernel32" (ByVal hObject As LongPtr) As Long
+    Private DeclareWide PtrSafe Function OleInitialize Lib "ole32" (ByVal reserved As LongPtr) As Long
+    Private DeclareWide PtrSafe Sub OleUninitialize Lib "ole32" ()
+
+    Public Sub StartThread()
+        Set Me.SelfKeepAlive = Me
+        Dim h As LongPtr = CreateThread(vbNullPtr, 0, AddressOf SafeThreadExecute, ByVal ObjPtr(Me.SelfKeepAlive), 0, 0)
+        If h = 0 Then
+            Set Me.SelfKeepAlive = Nothing
+            Err.Raise vbObjectError + 635, , "Unable to create recordset worker thread"
+        End If
+        CloseHandle h
+    End Sub
+
+    Public Sub ThreadExecute()
+        Dim comResult As Long = OleInitialize(vbNullPtr)
+        On Error GoTo ThreadFailure
+        If comResult <> 0 And comResult <> 1 Then _
+            Err.Raise vbObjectError + 636, , "Unable to initialise COM on recordset thread"
+        Dim result As String = ReadRange(StartPos, EndPos)
+        AsyncResolver.Resolve result
+        GoTo Finished
+    ThreadFailure:
+        Dim failure As Dictionary = New Dictionary
+        failure.Item("error") = "Unable to fetch records: " & Err.Description
+        On Error Resume Next
+        AsyncResolver.Resolve JsonConverter.ConvertToJson(failure)
+        Err.Clear
+    Finished:
+        If comResult = 0 Or comResult = 1 Then OleUninitialize
+    End Sub
+End Class
+
+Module SafeThreadExecuteMod
+    Public Function SafeThreadExecute(ByVal GetRowsThreadUnk As stdole.IUnknown) As Long
+        Dim worker As GetRowsThread = GetRowsThreadUnk
+        worker.ThreadExecute
+        Set worker.SelfKeepAlive = Nothing
+        Return 0
+    End Function
+End Module

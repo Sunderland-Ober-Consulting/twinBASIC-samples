@@ -1,0 +1,2799 @@
+#Const DEBUG_LOG = 0
+
+[COMCreatable(False)]
+Class DataExplorerDesigner
+    Implements Designer
+
+    Public DesignerHostSite As DesignerHost
+    Private Addin As DataExplorerAddin
+    Private rs As ADODB.Recordset
+    ' Hypergrid is a separate, read-only control. Its internals are never edited here.
+    Private mHypergridElement As HtmlElement
+    Private mLoadingOverlay As HtmlElement
+    Private mSettingsPanel As HtmlElement
+    Private mSettingsError As HtmlElement
+    Private mToolsMenu As HtmlElement
+    Private mColumnMenu As HtmlElement
+    Private mColumnSortAscendingButton As HtmlElement
+    Private mColumnSortDescendingButton As HtmlElement
+    Private mColumnClearSortButton As HtmlElement
+    Private mColumnClearFilterButton As HtmlElement
+    Private mContextColumnIndex As Long = -1
+    Private mColumnMenuCursorY As Long
+    Private mFilterPanel As HtmlElement
+    Private mFilterOperator As HtmlElement
+    Private mFilterValue As HtmlElement
+    Private mFilterValueLabel As HtmlElement
+    Private mMenuDismiss As HtmlElement
+    Private mHeaderMenuDismiss As HtmlElement
+    Private mMenuNulls As HtmlElement
+    Private mMenuStripes As HtmlElement
+    Private mMenuLines As HtmlElement
+    Private mMenuClearAllView As HtmlElement
+    Private mZoomInButton As HtmlElement
+    Private mZoomOutButton As HtmlElement
+    Private mConnectionInput As HtmlElement
+    Private mConnectionTemplate As HtmlElement
+    Private mSettingsApplyButton As HtmlElement
+    Private mSettingsApplying As Boolean
+    Private mSourceInput As HtmlElement
+    Private mBaseTableInput As HtmlElement
+    Private mTimeoutInput As HtmlElement
+    Private mTimeoutSeconds As Long = 60
+    Private mExportBusy As Boolean
+    Private mGridZoom As Long = 100
+    Private mSavedColumnWidths As String = ""
+    Private mColumnGlyphsApplied As Boolean = False
+    Private mShowNulls As Boolean = False
+    Private mShowAlternateRows As Boolean = True
+    Private mShowGridLines As Boolean = True
+    Private mZoomRepeatActive As Boolean = False
+    Private mZoomSuppressClick As Boolean = False
+
+    Private connectionStr As String
+    Private tableName As String
+    Private queryName As String
+    Private sqlString As String
+    Private mFileDefinition As Dictionary
+    Private mViewSort As Dictionary
+    Private mViewFilters As Dictionary
+    Private mWritingFileData As Boolean
+    Private mIdentityGeneration As Long
+    Private mIdentifierQuote As String
+    ' Write outcomes must never be inferred from human-readable error text.
+    ' "rejected" means the adapter has confirmation that no write committed;
+    ' "unknown" means the result must be reconciled without an automatic retry.
+    Private mDeferredFileData As String
+    ' Explicit delivery flag: Ready() can request metadata before the IDE has
+    ' delivered OnFileDataChanged. Do not mistake that race for a blank document.
+    Private mFileDataReceived As Boolean
+    Private mDomReady As Boolean
+    ' True only after a successful onGetInfo has supplied actual field metadata.
+    Private mHypergridMetadataReady As Boolean = False
+    Private mSourceError As String
+    ' SQL Server: server-side OFFSET/FETCH with isolated client-side page cursors. The metadata cursor
+    ' contains ZERO rows; source data and edits remain entirely in twinBASIC.
+    Private mSqlPaged As Boolean
+    Private mSqlPageConnection As ADODB.Connection
+    Private mSqlPageSelect As String
+    Private mSqlPageOrderKey As String
+    Private mSqlPageRowCount As Long
+    ' Revert to the normal build after capturing timing lines.
+
+    ' Diagnostic timings are measured on the host side, including ADO/provider work.
+    ' Timer is seconds since midnight; account for midnight rollover.
+    Private Function DataExplorerElapsedMs(ByVal startedAt As Double) As Long
+        Dim elapsed As Double = CDbl(Timer) - startedAt
+        If elapsed < 0 Then elapsed += 86400#
+        Return CLng(elapsed * 1000#)
+    End Function
+
+    Private Sub DebugLog(ByVal msg As String)
+        #If DEBUG_LOG Then
+        Addin.Host.DebugConsole.PrintText(msg)
+        #End If
+    End Sub
+
+    Private Sub DataExplorerTrace(ByVal operation As String, ByVal milliseconds As Long, Optional ByVal detail As String = "")
+        On Error Resume Next
+        Dim message As String = "Data Explorer [perf] " & operation & " = " & CStr(milliseconds) & " ms"
+        If Len(detail) Then message &= " | " & detail
+        DebugLog(message)
+    End Sub
+
+    ' Executes a qualifying read-only SELECT a second time, so it can add latency.
+
+    Private Function DataExplorerCursorDetails(ByVal cursor As ADODB.Recordset) As String
+        On Error GoTo CursorDetailError
+        Dim locationName As String = CStr(cursor.CursorLocation)
+        Dim typeName As String = CStr(cursor.CursorType)
+        Dim lockName As String = CStr(cursor.LockType)
+        Select Case cursor.CursorLocation
+            Case adUseClient: locationName = "adUseClient (3)"
+            Case adUseServer: locationName = "adUseServer (2)"
+        End Select
+        Select Case cursor.CursorType
+            Case adOpenForwardOnly: typeName = "adOpenForwardOnly (0)"
+            Case adOpenKeyset: typeName = "adOpenKeyset (1)"
+            Case adOpenDynamic: typeName = "adOpenDynamic (2)"
+            Case adOpenStatic: typeName = "adOpenStatic (3)"
+        End Select
+        Select Case cursor.LockType
+            Case adLockReadOnly: lockName = "adLockReadOnly (1)"
+            Case adLockPessimistic: lockName = "adLockPessimistic (2)"
+            Case adLockReadOnly: lockName = "adLockReadOnly (3)"
+            Case adLockBatchOptimistic: lockName = "adLockBatchOptimistic (4)"
+        End Select
+        Return "CursorLocation=" & locationName & ", CursorType=" & typeName & ", LockType=" & lockName
+    CursorDetailError:
+        Return "cursor properties unavailable: " & Err.Description
+    End Function
+
+    ' Diagnostic only; it must never replace or reposition the live datasheet cursor.
+    ' Restrict to simple single SELECT SQL. Stored procedures / multi-statement SQL
+    ' can have side effects and must not be executed a second time for profiling.
+    Public Sub New(ByVal Addin As DataExplorerAddin)
+        Set Me.Addin = Addin
+    End Sub
+
+    ' SQL Server discovers paging and update identity from the declared PRIMARY KEY.
+    ' baseTable is the optional user-provided target for a direct SELECT; a named
+    ' table source needs no separate target. Only source/baseTable are accepted.
+    Private Function DataExplorerSqlPagePredicate(ByVal filters As Dictionary) As String
+        Dim output As String = ""
+        If filters Is Nothing Then Return output
+        Dim key As Variant
+        For Each key In filters.Keys
+            Dim f As ADODB.Field = rs.Fields.Item(CStr(key))
+            Dim column As String = "[" & Replace(f.Name, "]", "]]") & "]"
+            Dim spec As Dictionary = Nothing
+            On Error Resume Next
+            Set spec = filters.Item(key)
+            Err.Clear
+            On Error GoTo 0
+            Dim operation As String = ""
+            Dim value As String = ""
+            If spec Is Nothing Then
+                value = CStr(filters.Item(key))
+            Else
+                operation = CStr(spec.Item("op"))
+                If operation <> "isNull" And operation <> "isNotNull" Then value = CStr(spec.Item("value"))
+            End If
+            If Len(operation) = 0 Then operation = IIf(GetTabulatorFieldType(f.Type) = "string", "contains", "equals")
+            Dim kind As String = GetTabulatorFieldType(f.Type)
+            Dim expression As String = ""
+            Dim quotedValue As String = "N'" & Replace(value, "'", "''") & "'"
+            If operation = "isNull" Then
+                expression = column & " IS NULL"
+            ElseIf operation = "isNotNull" Then
+                expression = column & " IS NOT NULL"
+            Else
+                Dim literal As String = quotedValue
+                If kind = "number" Or kind = "decimal" Or kind = "integer64" Then
+                    If Not IsNumeric(value) Then Err.Raise vbObjectError + 521, , "Invalid numeric filter for " & f.Name
+                    literal = "TRY_CONVERT(decimal(38,10), " & quotedValue & ")"
+                ElseIf kind = "boolean" Then
+                    Select Case LCase$(value)
+                        Case "true", "yes", "1": literal = "1"
+                        Case "false", "no", "0": literal = "0"
+                        Case Else: Err.Raise vbObjectError + 522, , "Invalid Boolean filter for " & f.Name
+                    End Select
+                ElseIf kind = "datetime" Then
+                    literal = "TRY_CONVERT(datetime2, " & quotedValue & ")"
+                End If
+                Select Case operation
+                    Case "equals": expression = column & " = " & literal
+                    Case "notEquals": expression = column & " <> " & literal
+                    Case "gt": expression = column & " > " & literal
+                    Case "gte": expression = column & " >= " & literal
+                    Case "lt": expression = column & " < " & literal
+                    Case "lte": expression = column & " <= " & literal
+                    Case "contains", "startsWith", "endsWith"
+                        If kind <> "string" Then Err.Raise vbObjectError + 523, , "Text filter requested for non-text field " & f.Name
+                        ' Escape LIKE wildcards; backslash is our explicit escape character.
+                        Dim escaped As String = Replace(Replace(Replace(Replace(value, "\", "\\"), "%", "\%"), "_", "\_"), "[", "[[]")
+                        Select Case operation
+                            Case "contains": escaped = "%" & escaped & "%"
+                            Case "startsWith": escaped &= "%"
+                            Case "endsWith": escaped = "%" & escaped
+                        End Select
+                        expression = column & " LIKE N'" & Replace(escaped, "'", "''") & "' ESCAPE '\'"
+                    Case Else: Err.Raise vbObjectError + 524, , "Unsupported filter operation: " & operation
+                End Select
+            End If
+            If Len(expression) Then
+                If Len(output) Then output &= " AND "
+                output &= "(" & expression & ")"
+            End If
+        Next
+        If Len(output) Then output = " WHERE " & output
+        Return output
+    End Function
+
+    Private Function DataExplorerSqlPagedCount(ByVal filters As Dictionary) As Long
+        Dim countSql As String = "SELECT COUNT_BIG(*) FROM (" & mSqlPageSelect & ") AS [_de_src]" & DataExplorerSqlPagePredicate(filters)
+        Dim countStarted As Double = CDbl(Timer)
+        Dim countCursor As ADODB.Recordset = mSqlPageConnection.Execute(countSql)
+        Dim result As Double = CDbl(countCursor.Fields(0).Value)
+        countCursor.Close
+        If result > 2147483647# Then Err.Raise vbObjectError + 525, , "Datasets above 2,147,483,647 rows are unsupported"
+        DataExplorerTrace "SQL Server COUNT_BIG", DataExplorerElapsedMs(countStarted), "rows=" & CStr(CLng(result))
+        Return CLng(result)
+    End Function
+
+    Private Function DataExplorerSqlServerConnection(ByVal value As String) As Boolean
+        Dim upper As String = UCase$(value)
+        Return InStr(upper, "SQL SERVER") > 0 Or InStr(upper, "MSOLEDBSQL") > 0 Or _
+            InStr(upper, "SQLOLEDB") > 0 Or InStr(upper, "SQLNCLI") > 0
+    End Function
+
+    ' A generic SELECT needs a Base Table with a declared primary key. SQL statements
+    ' with ORDER BY or multiple statements are not wrapped automatically: rewriting
+    ' arbitrary SQL can change semantics or execute statements with side effects.
+    Private Function DataExplorerSafePagingSelect(ByVal statement As String) As Boolean
+        Dim sql As String = UCase$(Trim$(statement))
+        If Left$(sql, 7) <> "SELECT " Then Return False
+        If InStr(sql, ";") Or InStr(sql, "--") Or InStr(sql, "/*") Or InStr(sql, " ORDER BY ") Then Return False
+        If InStr(sql, " INTO ") Or InStr(sql, " EXEC ") Or InStr(sql, " UPDATE ") Or InStr(sql, " DELETE ") Or _
+            InStr(sql, " INSERT ") Or InStr(sql, " MERGE ") Then Return False
+        Return True
+    End Function
+
+    ' SQL Server's ODBC -> ADO bridge may not expose adSchemaPrimaryKeys.
+    ' Use SQL Server catalog metadata rather than assuming that a user-supplied
+    ' paging key is a database-enforced primary key. No SQL result data is read.
+    Private Function DataExplorerSqlServerPrimaryKeys(ByVal conn As ADODB.Connection, _
+            ByVal qualifiedTable As String) As Dictionary
+        Dim result As Dictionary = New Dictionary
+        Dim objectName As String = Replace(Replace(Trim$(qualifiedTable), "[", ""), "]", "")
+        ' Escape the entire value as a SQL Unicode string literal. This is a
+        ' catalog lookup only, never a dynamically executed table identifier.
+        Dim objectLiteral As String = Replace(objectName, "'", "''")
+        Dim sql As String = _
+            "SELECT c.[name] AS COLUMN_NAME " & _
+            "FROM sys.indexes AS i " & _
+            "INNER JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id " & _
+            "INNER JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id " & _
+            "WHERE i.object_id = OBJECT_ID(N'" & objectLiteral & "', N'U') " & _
+            "AND i.is_primary_key = 1 AND ic.key_ordinal > 0 " & _
+            "ORDER BY ic.key_ordinal"
+        Dim keyRs As ADODB.Recordset = conn.Execute(sql)
+        Do Until keyRs.EOF
+            result.Item(CStr(keyRs.Fields("COLUMN_NAME").Value)) = True
+            keyRs.MoveNext
+        Loop
+        keyRs.Close
+        Return result
+    End Function
+
+    Private Function DataExplorerTryBindSqlPaged(ByVal candidateFile As Dictionary, _
+            ByVal connText As String, ByVal tableText As String, ByVal queryText As String, _
+            ByVal sqlText As String, ByVal widths As Dictionary, _
+            ByVal sortSettings As Dictionary, ByVal filterSettings As Dictionary) As Boolean
+        If Not DataExplorerSqlServerConnection(connText) Or Len(queryText) Then Return False
+        Dim pageKey As String = ""
+        Dim editTable As String = ""
+        On Error Resume Next
+        editTable = Trim$(CStr(candidateFile.Item("baseTable")))
+        Err.Clear
+        On Error GoTo 0
+        If Len(tableText) = 0 Then
+            If Len(editTable) = 0 Then
+                DataExplorerTrace "SQL Server paging fallback", 0, "SQL SELECT needs a Base Table with a declared PRIMARY KEY"
+                Return False
+            End If
+            If Not DataExplorerSafePagingSelect(sqlText) Then
+                DataExplorerTrace "SQL Server paging fallback", 0, "Only a single SELECT without ORDER BY is supported; the paging key supplies ORDER BY"
+                Return False
+            End If
+        End If
+        On Error GoTo PagedError
+        Dim openedAt As Double = CDbl(Timer)
+        Dim candidateConnection As New ADODB.Connection
+        candidateConnection.Open connText
+        DataExplorerTrace "SQL Server paged connection", DataExplorerElapsedMs(openedAt)
+        Dim candidateKeys As Dictionary = New Dictionary
+        If Len(tableText) Or Len(editTable) Then
+            Dim tableQualified As String = IIf(Len(tableText), tableText, editTable)
+            ' Primary-key catalog metadata is more reliable on SQL Server over
+            ' MSDASQL/ODBC than Connection.OpenSchema(adSchemaPrimaryKeys).
+            Dim pkLookupStarted As Double = CDbl(Timer)
+            Set candidateKeys = DataExplorerSqlServerPrimaryKeys(candidateConnection, tableQualified)
+            DataExplorerTrace "SQL Server PK catalog lookup", DataExplorerElapsedMs(pkLookupStarted), _
+                "table=" & tableQualified & ", columns=" & CStr(DataExplorerDictionaryKeyCount(candidateKeys))
+            If DataExplorerDictionaryKeyCount(candidateKeys) = 0 Then
+                If Len(editTable) Then Err.Raise vbObjectError + 547, , "No declared SQL Server PRIMARY KEY found for Base Table " & editTable & ". Check its schema and primary-key constraint."
+                candidateConnection.Close
+                DataExplorerTrace "SQL Server paging fallback", 0, "No discoverable primary key"
+                Return False
+            End If
+            ' The existing OFFSET/FETCH engine uses one ordering key. Never
+            ' pretend one component of a composite PRIMARY KEY is unique.
+            If DataExplorerDictionaryKeyCount(candidateKeys) <> 1 Then
+                candidateConnection.Close
+                DataExplorerTrace "SQL Server paging fallback", 0, "Composite primary key requires legacy cursor"
+                Return False
+            End If
+            Dim key As Variant
+            For Each key In candidateKeys.Keys
+                ' The catalog is authoritative, even if an older document
+                ' saved a stale key; the catalog always provides the identity.
+                pageKey = CStr(key)
+            Next
+        End If
+        Dim sourceSql As String = sqlText
+        If Len(tableText) Then sourceSql = "SELECT * FROM " & QuoteDataExplorerIdentifier(tableText, "[")
+        Dim metadataCursor As New ADODB.Recordset
+        ' Cache ZERO rows client-side; release any server streaming result so
+        ' page and COUNT commands can reuse this connection even without MARS.
+        metadataCursor.CursorLocation = adUseClient
+        Dim metadataStarted As Double = CDbl(Timer)
+        metadataCursor.Open "SELECT TOP (0) * FROM (" & sourceSql & ") AS [_de_src]", _
+            candidateConnection, adOpenStatic, adLockReadOnly
+        DataExplorerTrace "SQL Server metadata (TOP 0)", DataExplorerElapsedMs(metadataStarted)
+        ' The projected result must contain the paging key.
+        Dim projectedKeyFound As Boolean = False
+        Dim projectedField As ADODB.Field
+        For Each projectedField In metadataCursor.Fields
+            If StrComp(projectedField.Name, pageKey, vbTextCompare) = 0 Then
+                projectedKeyFound = True
+                Exit For
+            End If
+        Next
+        If Not projectedKeyFound Then Err.Raise vbObjectError + 548, , _
+            "The SQL result must include primary-key column '" & pageKey & "' from Base Table '" & _
+            IIf(Len(tableText), tableText, editTable) & "'."
+        Dim verifiedKey As ADODB.Field = metadataCursor.Fields.Item(pageKey)
+        Dim candidateCount As Long
+        ' Validate filters and count using the staged cursor without publishing.
+        Dim previousRs As ADODB.Recordset = rs
+        Dim previousSelect As String = mSqlPageSelect
+        Dim previousConn As ADODB.Connection = mSqlPageConnection
+        Set rs = metadataCursor
+        Set mSqlPageConnection = candidateConnection
+        mSqlPageSelect = sourceSql
+        On Error GoTo PagedCountError
+        candidateCount = DataExplorerSqlPagedCount(filterSettings)
+        Dim previousPageConn As ADODB.Connection = previousConn
+        ' The statement and count are now validated; publish atomically.
+        Set mFileDefinition = candidateFile
+        Set mViewSort = sortSettings
+        Set mViewFilters = filterSettings
+        mSqlPageOrderKey = verifiedKey.Name
+        mSqlPageRowCount = candidateCount
+        mSqlPaged = True
+        mIdentityGeneration += 1
+        mIdentifierQuote = "["
+        connectionStr = connText
+        tableName = IIf(Len(tableText), tableText, editTable)
+        queryName = ""
+        sqlString = sqlText
+        On Error Resume Next
+        If Not previousRs Is Nothing Then
+            If previousRs.State = adStateOpen Then previousRs.Close
+        End If
+        If Not previousPageConn Is Nothing Then
+            If previousPageConn.State = adStateOpen Then previousPageConn.Close
+        End If
+        On Error GoTo 0
+        DataExplorerTrace "SQL Server paging enabled", 0, "key=" & mSqlPageOrderKey & ", rows=" & CStr(candidateCount)
+        Return True
+    PagedCountError:
+        Dim countFailure As String = Err.Description
+        Set rs = previousRs
+        Set mSqlPageConnection = previousConn
+        mSqlPageSelect = previousSelect
+        On Error Resume Next
+        If Not metadataCursor Is Nothing Then
+            If metadataCursor.State = adStateOpen Then metadataCursor.Close
+        End If
+        If candidateConnection.State = adStateOpen Then candidateConnection.Close
+        Err.Clear
+        On Error GoTo 0
+        Err.Raise vbObjectError + 528, , countFailure
+    PagedError:
+        Dim pagingFailure As String = Err.Description
+        On Error Resume Next
+        If Not metadataCursor Is Nothing Then
+            If metadataCursor.State = adStateOpen Then metadataCursor.Close
+        End If
+        If Not candidateConnection Is Nothing Then
+            If candidateConnection.State = adStateOpen Then candidateConnection.Close
+        End If
+        On Error GoTo 0
+        Err.Raise vbObjectError + 529, , "SQL Server paged source failed: " & pagingFailure
+    End Function
+
+    ' SQL Server selects only one page; a separate connection allows the ADO
+    ' client cursor service to materialize just that page efficiently.
+    ' doing so produced E_FAIL on EOF/GetRows with this ODBC provider.
+    ' Diagnostic-only A/B comparison. Run two fresh read-only recordsets against
+    ' EXACTLY the same OFFSET/FETCH statement used by the production reader.
+    ' Field iteration deliberately matches between the two probes. We time
+    ' Open separately, because an ADO client cursor may fetch all rows there.
+    ' Diagnostic: an independent ADO connection removes possible shared-cursor
+    ' / connection-state interactions. Full mode uses EXACTLY the production
+    ' 64-row SQL; narrow mode selects the key and at most two additional result
+    ' columns from that page, to identify projection/type-dependent E_FAIL.
+    ' ADO client-side static cursor with its own 64-row SQL result. GetRows is
+    ' the key experiment: no per-field COM calls or per-row MoveNext loop.
+    ' Guard each ADO operation so E_FAIL identifies the exact failing row,
+    ' field and operation, instead of hiding the failure behind a generic log.
+    ' An incomplete result is clearly marked and MUST NOT be treated as a
+    ' successful performance comparison.
+    Private Sub OnShowError(ByVal e As HtmlEventProperties)
+        On Error GoTo MessageError
+        Dim message As String = CStr(e.message)
+        Dim caption As String = "Data Explorer"
+        On Error Resume Next
+        caption = CStr(e.title)
+        If Len(caption) = 0 Then caption = "Data Explorer"
+        Err.Clear
+        On Error GoTo MessageError
+        Addin.Host.ShowMessageBox message, "OK", caption
+        e.AsyncResultResolver.Resolve("OK")
+        Return
+    MessageError:
+        e.AsyncResultResolver.Resolve("ERROR: " & Err.Description)
+    End Sub
+
+    Private Sub OnGetSettings(ByVal e As HtmlEventProperties)
+        On Error GoTo SettingsError
+        Dim output As Dictionary = New Dictionary
+        Dim document As Dictionary = mFileDefinition
+        If Len(mDeferredFileData) Then
+            On Error Resume Next
+            Dim deferredDocument As Dictionary = JsonConverter.ParseJson(mDeferredFileData)
+            If Err.Number = 0 And Not deferredDocument Is Nothing Then Set document = deferredDocument
+            Err.Clear
+            On Error GoTo SettingsError
+        End If
+        If document Is Nothing Then Set document = New Dictionary
+        Dim itemName As Variant
+        Dim settings As Dictionary = New Dictionary
+        Dim textValue As String
+        For Each itemName In Array("connection", "source", "baseTable")
+            textValue = ""
+            On Error Resume Next
+            textValue = CStr(document.Item(CStr(itemName)))
+            Err.Clear
+            On Error GoTo SettingsError
+            settings.Item(CStr(itemName)) = textValue
+        Next
+        settings.Item("timeoutSeconds") = DataExplorerReadSavedTimeout()
+        output.Item("settings") = settings
+        output.Item("error") = mSourceError
+        e.AsyncResultResolver.Resolve(JsonConverter.ConvertToJson(output))
+        Return
+    SettingsError:
+        e.AsyncResultResolver.Resolve("ERROR: " & Err.Description)
+    End Sub
+
+    ' The .tbdata schema accepts source only; no legacy source keys.
+    ' Named tables and saved queries can both be referenced as an object name;
+    ' statements are identified by their leading SQL keyword. Only 'source'
+    ' is accepted as the persisted datasource field.
+    Private Function DataExplorerSourceIsStatement(ByVal source As String) As Boolean
+        Dim trimmed As String = UCase$(Trim$(source))
+        Return Left$(trimmed, 7) = "SELECT " Or trimmed = "SELECT" Or _
+            Left$(trimmed, 5) = "WITH " Or Left$(trimmed, 5) = "EXEC " Or _
+            Left$(trimmed, 8) = "EXECUTE " Or Left$(trimmed, 5) = "CALL " Or _
+            Left$(trimmed, 7) = "VALUES " Or InStr(source, vbCr) > 0 Or _
+            InStr(source, vbLf) > 0
+    End Function
+
+    Private Sub OnSaveSettings(ByVal e As HtmlEventProperties)
+        On Error GoTo SaveSettingsError
+        Dim saveSettingsStarted As Double = CDbl(Timer)
+        Dim incoming As Dictionary = JsonConverter.ParseJson(CStr(e.settings))
+        Dim candidateConnection As String = Trim$(CStr(incoming.Item("connection")))
+        Dim candidateObject As String = Trim$(CStr(incoming.Item("source")))
+        Dim candidateBaseTable As String = ""
+        On Error Resume Next
+        candidateBaseTable = Trim$(CStr(incoming.Item("baseTable")))
+        Err.Clear
+        On Error GoTo SaveSettingsError
+        If Len(candidateConnection) = 0 Then Err.Raise vbObjectError + 313, , "A connection string is required"
+        If Len(candidateObject) = 0 Then Err.Raise vbObjectError + 314, , "A table, query or SQL statement is required"
+        Dim candidate As Dictionary = New Dictionary
+        candidate.Item("connection") = candidateConnection
+        candidate.Item("source") = candidateObject
+        If Len(candidateBaseTable) Then candidate.Item("baseTable") = candidateBaseTable
+        Dim newTimeout As Long = DataExplorerReadSavedTimeout()
+        If DataExplorerDictionaryHasKey(incoming, "timeoutSeconds") Then
+            If Not IsNumeric(incoming.Item("timeoutSeconds")) Then Err.Raise vbObjectError + 615, , "Timeout must be a whole number of seconds"
+            newTimeout = CLng(incoming.Item("timeoutSeconds"))
+        End If
+        If newTimeout < 1 Or newTimeout > 3600 Then Err.Raise vbObjectError + 616, , "Timeout must be between 1 and 3600 seconds"
+        candidate.Item("timeoutSeconds") = newTimeout
+        ' Persist the canonical source/baseTable format only.
+        ' Preserve presentation preferences for the same datasource only.
+        Dim oldData As String = ""
+        If Not mFileDefinition Is Nothing Then
+            oldData = DataExplorerSettingsJson(mFileDefinition)
+            If candidateConnection = connectionStr And _
+                    (candidateObject = tableName Or candidateObject = queryName Or _
+                     candidateObject = sqlString) Then
+                Dim preference As Variant
+                For Each preference In Array("columnWidths", "zoom", "showNulls", "showAlternateRows", "showGridLines", "sort", "filters")
+                    On Error Resume Next
+                    candidate.Item(CStr(preference)) = mFileDefinition.Item(CStr(preference))
+                    Err.Clear
+                    On Error GoTo SaveSettingsError
+                Next
+            End If
+        End If
+        Dim candidateJson As String = DataExplorerSettingsJson(candidate)
+        Dim sourceChanged As Boolean = False
+        ' Open and validate before modifying the IDE document buffer.
+        RebindDataExplorerSource candidateJson
+        sourceChanged = True
+        Dim bytes() As Byte = StrConv(candidateJson, vbFromUnicode)
+        mWritingFileData = True
+        DesignerHostSite.SetFileData bytes
+        mWritingFileData = False
+        mDeferredFileData = ""
+        mSourceError = ""
+        DataExplorerTrace "Connection settings verification + publish", DataExplorerElapsedMs(saveSettingsStarted)
+        e.AsyncResultResolver.Resolve("OK")
+        Return
+    SaveSettingsError:
+        mWritingFileData = False
+        Dim errorMessage As String = Err.Description
+        mSourceError = errorMessage
+        ' Restore the previous source if SetFileData failed after publication.
+        If sourceChanged And Len(oldData) Then
+            On Error Resume Next
+            RebindDataExplorerSource oldData
+            Err.Clear
+            On Error GoTo 0
+        End If
+        e.AsyncResultResolver.Resolve("ERROR: " & errorMessage)
+    End Sub
+
+    ' Do not log document text: it may contain passwords.
+    ' The connection string can contain a Windows path such as Z:\NWIND.MDB.
+    ' Ensure its backslashes survive serialization and the parser round-trip.
+    ' This protects both save/reconnect and later preference updates.
+    Private Function DataExplorerSettingsJson(ByVal document As Dictionary) As String
+        Dim json As String = JsonConverter.ConvertToJson(document)
+        Dim originalConnection As String = ""
+        On Error Resume Next
+        originalConnection = CStr(document.Item("connection"))
+        Err.Clear
+        On Error GoTo JsonError
+        If InStr(originalConnection, "\") = 0 Then Return json
+
+        Dim parsedConnection As String = ""
+        Dim valid As Boolean = False
+        On Error Resume Next
+        Dim roundTrip As Dictionary = JsonConverter.ParseJson(json)
+        If Err.Number = 0 And Not roundTrip Is Nothing Then
+            parsedConnection = CStr(roundTrip.Item("connection"))
+            valid = (Err.Number = 0 And parsedConnection = originalConnection)
+        End If
+        Err.Clear
+        On Error GoTo JsonError
+        If valid Then Return json
+
+        ' Some JsonConverter versions output a raw backslash inside JSON.
+        ' Correct only the exact quoted connection string, not the whole document
+        ' (filters and column-widths may themselves contain JSON strings).
+        Dim originalQuoted As String = """" & originalConnection & """"
+        Dim escapedQuoted As String = """" & Replace(originalConnection, "\", "\\") & """"
+        If InStr(json, originalQuoted) = 0 Then _
+            Err.Raise vbObjectError + 685, , "Connection-string JSON round-trip failed"
+        json = Replace(json, originalQuoted, escapedQuoted)
+        Set roundTrip = JsonConverter.ParseJson(json)
+        If CStr(roundTrip.Item("connection")) <> originalConnection Then _
+            Err.Raise vbObjectError + 686, , "Connection-string backslashes were changed by JSON parsing"
+        Return json
+    JsonError:
+        Err.Raise vbObjectError + 687, , "Cannot serialize datasource connection string: " & Err.Description
+    End Function
+
+    Private Function DataExplorerHasSavedSource() As Boolean
+        On Error GoTo NoSource
+        If mFileDefinition Is Nothing Then Return False
+        Dim savedConnection As String = ""
+        Dim savedSource As String = ""
+        On Error Resume Next
+        savedConnection = Trim$(CStr(mFileDefinition.Item("connection")))
+        savedSource = Trim$(CStr(mFileDefinition.Item("source")))
+        Err.Clear
+        On Error GoTo NoSource
+        Return (Len(savedConnection) > 0 And Len(savedSource) > 0)
+    NoSource:
+        Return False
+    End Function
+
+    Private Function DataExplorerHypergridType(ByVal adoType As ADODB.DataTypeEnum) As String
+        Select Case adoType
+            Case adBoolean
+                Return "boolean"
+            Case adTinyInt, adUnsignedTinyInt, adSmallInt, adUnsignedSmallInt, _
+                 adInteger, adUnsignedInt
+                Return "integer"
+            Case Else
+                ' All other values, especially precision-sensitive 64-bit numbers,
+                ' decimals and dates, are represented as strings for this v1 grid.
+                Return "string"
+        End Select
+    End Function
+
+    ' Only the designer/UI thread changes DOM state. The row worker remains
+    ' entirely independent, and must never access HtmlElement objects.
+    Private Sub DataExplorerShowLoading(ByVal show As Boolean)
+        If mLoadingOverlay Is Nothing Then Return
+        mLoadingOverlay.Properties.style.display = IIf(show, "flex", "none")
+    End Sub
+
+    ' Show datasource failures inside Connection Settings, not over the grid.
+    ' The settings dialog is available by the time loadData invokes onGetInfo.
+    Private Sub DataExplorerShowSourceError(ByVal detail As String)
+        DataExplorerShowLoading False
+        DataExplorerOpenConnectionSettings detail
+    End Sub
+
+    Private Function DataExplorerEmptyGridInfo() As String
+        Dim result As Dictionary = New Dictionary
+        result.Item("recordCount") = 0
+        result.Item("columns") = Array()
+        Return JsonConverter.ConvertToJson(result)
+    End Function
+
+    Private Sub OnGetInfo(ByVal e As HtmlEventProperties)
+        DebugLog("Data Explorer [Hypergrid] onGetInfo called")
+        On Error GoTo InfoError
+        ' Initial connection is intentionally deferred until JS has rendered
+        ' the spinner, rather than blocking Designer_OnFileDataChanged.
+        If rs Is Nothing And (Len(mDeferredFileData) > 0 Or DataExplorerHasSavedSource()) Then
+            ' File delivery and Ready() can interleave. Recover from the parsed
+            ' document if the deferred copy was cleared during startup.
+            Dim deferredSource As String = mDeferredFileData
+            If Len(deferredSource) = 0 Then
+                deferredSource = DataExplorerSettingsJson(mFileDefinition)
+                DebugLog("Data Explorer [startup] Recovering connection from parsed document")
+            End If
+            DebugLog("Data Explorer [startup] Binding saved datasource configuration")
+            On Error Resume Next
+            Err.Clear
+            RebindDataExplorerSource deferredSource
+            If Err.Number <> 0 Then
+                mSourceError = Err.Description
+                DebugLog("Data Explorer [startup] Saved datasource bind failed (see recovery UI)")
+                Err.Clear
+            Else
+                mDeferredFileData = ""
+                mSourceError = ""
+                DebugLog("Data Explorer [startup] Saved datasource bound successfully")
+            End If
+            On Error GoTo InfoError
+        End If
+        If rs Is Nothing Then
+            If Len(mSourceError) Then
+                DataExplorerShowSourceError mSourceError
+            ElseIf Not mFileDataReceived Then
+                ' Document settings may still arrive; a late file notification reloads.
+                DataExplorerShowLoading True
+            Else
+                ' A new blank .tbdata file is expected: invite configuration silently.
+                DataExplorerShowLoading False
+                DataExplorerOpenConnectionSettings ""
+            End If
+            e.AsyncResultResolver.Resolve(DataExplorerEmptyGridInfo())
+            Return
+        End If
+        If rs.State <> adStateOpen Then Err.Raise vbObjectError + 311, , "The datasource is not open"
+        Dim fieldCount As Long = rs.Fields.Count
+        Dim fieldsInfo() As Dictionary
+        If fieldCount > 0 Then ReDim fieldsInfo(0 To fieldCount - 1)
+        Dim fieldIdx As Long
+        For fieldIdx = 0 To fieldCount - 1
+            Dim f As ADODB.Field = rs.Fields.Item(fieldIdx)
+            Dim fieldInfo As Dictionary = New Dictionary
+            Set fieldsInfo(fieldIdx) = fieldInfo
+            fieldInfo.Item("name") = f.Name
+            fieldInfo.Item("type") = DataExplorerHypergridType(f.Type)
+            fieldInfo.Item("nullable") = ((f.Attributes And adFldIsNullable) <> 0 Or _
+                (f.Attributes And adFldMayBeNull) <> 0)
+        Next
+        Dim output As Dictionary = New Dictionary
+        output.Item("recordCount") = IIf(mSqlPaged, mSqlPageRowCount, rs.RecordCount)
+        output.Item("columns") = fieldsInfo
+        If CLng(output.Item("recordCount")) = 0 Then DataExplorerShowLoading False
+        mHypergridMetadataReady = True
+        e.AsyncResultResolver.Resolve(JsonConverter.ConvertToJson(output))
+        Return
+    InfoError:
+        Addin.Host.DebugConsole.PrintText "Data Explorer [Hypergrid] onGetInfo ERROR: " & Err.Description
+        mSourceError = Err.Description
+        DataExplorerShowSourceError mSourceError
+        e.AsyncResultResolver.Resolve(DataExplorerEmptyGridInfo())
+    End Sub
+
+    ' Delete whole selected rows only. The UI sends ordinals, never a SQL
+    ' predicate or table identifier. twinBASIC resolves the authoritative keys.
+    ' A transaction prevents a partially deleted selection.
+    ' The Hypergrid protocol uses zero-based [start,end) ranges and positional rows.
+    ' Each worker opens its OWN ADO connection; never marshal the live metadata
+    ' recordset or connection to a background thread.
+    ' Build SQL Server paging clauses on the designer thread, using the live
+    ' metadata cursor. The background worker must not open a second metadata
+    ' recordset just to discover the requested sort/filter fields.
+    Private Function DataExplorerWorkerPageOrder() As String
+        Dim orderField As String = mSqlPageOrderKey
+        Dim direction As String = "ASC"
+        If Not mViewSort Is Nothing Then
+            If DataExplorerDictionaryKeyCount(mViewSort) > 0 Then
+                orderField = rs.Fields.Item(CStr(mViewSort.Item("field"))).Name
+                direction = UCase$(CStr(mViewSort.Item("direction")))
+            End If
+        End If
+        If direction <> "ASC" And direction <> "DESC" Then _
+            Err.Raise vbObjectError + 637, , "Invalid sort direction"
+        Dim clause As String = "[" & Replace(orderField, "]", "]]") & "] " & direction
+        If StrComp(orderField, mSqlPageOrderKey, vbTextCompare) <> 0 Then
+            clause &= ", [" & Replace(mSqlPageOrderKey, "]", "]]") & "] ASC"
+        End If
+        Return clause
+    End Function
+
+    Private Sub OnGetRows(ByVal e As HtmlEventProperties)
+        DebugLog("Data Explorer [Hypergrid] onGetRows called")
+        On Error GoTo RowsError
+        Dim startPos As Long = CLng(e.start)
+        Dim endPos As Long = CLng(e.end)
+        If rs Is Nothing Then Err.Raise vbObjectError + 600, , "Datasource is not configured"
+        Dim rowCount As Long = IIf(mSqlPaged, mSqlPageRowCount, rs.RecordCount)
+        If startPos < 0 Or endPos <= startPos Or endPos > rowCount Then _
+            Err.Raise vbObjectError + 601, , "Invalid Hypergrid row range"
+        If Not mColumnGlyphsApplied Then DataExplorerSyncColumnGlyphs
+        Dim worker As GetRowsThread = New GetRowsThread
+        Dim pagePredicate As String = ""
+        Dim pageOrder As String = ""
+        If mSqlPaged Then
+            pagePredicate = DataExplorerSqlPagePredicate(mViewFilters)
+            pageOrder = DataExplorerWorkerPageOrder()
+        End If
+        worker.SetupGlobals mSqlPaged, rowCount, mSqlPageOrderKey, _
+            connectionStr, mSqlPageSelect, sqlString, tableName, queryName, mIdentifierQuote, _
+            JsonConverter.ConvertToJson(mViewSort), JsonConverter.ConvertToJson(mViewFilters), _
+            pagePredicate, pageOrder, CStr(ObjPtr(Me)) & ":" & CStr(mIdentityGeneration)
+        worker.StartPos = startPos
+        worker.EndPos = endPos
+        Set worker.AsyncResolver = e.AsyncResultResolver
+        worker.StartThread
+        ' Metadata/startup loading is over; Hypergrid now owns asynchronous
+        ' page rendering. Do not touch the worker from this UI callback.
+        DataExplorerShowLoading False
+        Return
+    RowsError:
+        Addin.Host.DebugConsole.PrintText "Data Explorer [Hypergrid] onGetRows ERROR: " & Err.Description
+        Dim errorInfo As Dictionary = New Dictionary
+        errorInfo.Item("error") = Err.Description
+        DataExplorerShowLoading False
+        e.AsyncResultResolver.Resolve(JsonConverter.ConvertToJson(errorInfo))
+    End Sub
+
+    ' Persist widths in the document buffer. The IDE decides when to save.
+    Private Sub OnColumnWidthsChanged(ByVal e As HtmlEventProperties)
+        On Error GoTo WidthsError
+        If mFileDefinition Is Nothing Then
+            e.AsyncResultResolver.Resolve("ERROR: No document data loaded")
+            Return
+        End If
+        Dim incoming As Dictionary = JsonConverter.ParseJson(CStr(e.widths))
+        Dim checkedWidths = New Dictionary
+        Dim key As Variant
+        For Each key In incoming.Keys
+            Dim w As Long = CLng(incoming.Item(key))
+            If w >= 30 And w <= 2000 Then checkedWidths.Item(CStr(key)) = w
+        Next
+        ' Stage the document buffer too: a failed SetFileData must not
+        ' mutate the active metadata or the in-memory file definition.
+        Dim candidateFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+        candidateFile.Item("columnWidths") = JsonConverter.ConvertToJson(checkedWidths)
+        Dim bytes() As Byte = StrConv(DataExplorerSettingsJson(candidateFile), vbFromUnicode)
+        mWritingFileData = True
+        DesignerHostSite.SetFileData bytes
+        mWritingFileData = False
+        Set mFileDefinition = candidateFile
+        mSavedColumnWidths = JsonConverter.ConvertToJson(checkedWidths)
+        e.AsyncResultResolver.Resolve("OK")
+        Return
+    WidthsError:
+        mWritingFileData = False
+        e.AsyncResultResolver.Resolve("ERROR: " & Err.Description)
+    End Sub
+
+    ' The new Hypergrid event is a notification, not a width-map payload.
+    ' Get the exact JSON from the controller, so it can be passed back verbatim
+    ' to setColumnWidths before the next loadData call.
+    Private Sub OnChangedColumnWidths(ByVal e As HtmlEventProperties)
+        On Error GoTo WidthChangeError
+        Dim widthsJson As String = CStr(DataExplorerGridAction("getColumnWidths"))
+        If Len(widthsJson) > 0 Then
+            mSavedColumnWidths = widthsJson
+            If Not mFileDefinition Is Nothing Then
+                Dim candidateFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+                candidateFile.Item("columnWidths") = widthsJson
+                Dim bytes() As Byte = StrConv(DataExplorerSettingsJson(candidateFile), vbFromUnicode)
+                mWritingFileData = True
+                DesignerHostSite.SetFileData bytes
+                mWritingFileData = False
+                Set mFileDefinition = candidateFile
+            End If
+        End If
+        e.AsyncResultResolver.Resolve("OK")
+        Return
+    WidthChangeError:
+        mWritingFileData = False
+        Addin.Host.DebugConsole.PrintText "Data Explorer: cannot persist column widths: " & Err.Description
+        e.AsyncResultResolver.Resolve("OK")
+    End Sub
+
+    ' Settings persist in seconds; the controller expects milliseconds.
+    Private Function DataExplorerReadSavedTimeout() As Long
+        Dim seconds As Long = 60
+        If Not mFileDefinition Is Nothing Then
+            On Error Resume Next
+            If DataExplorerDictionaryHasKey(mFileDefinition, "timeoutSeconds") Then _
+                seconds = CLng(mFileDefinition.Item("timeoutSeconds"))
+            Err.Clear
+            On Error GoTo 0
+        End If
+        If seconds < 1 Or seconds > 3600 Then seconds = 60
+        Return seconds
+    End Function
+
+    ' Restore UI preferences BEFORE explicitly starting the Hypergrid data load.
+    ' Ready() only sets up the controller; the newer JS API requires loadData().
+    Private Sub DataExplorerLoadHypergrid()
+        mColumnGlyphsApplied = False
+        If mHypergridElement Is Nothing Then Return
+        On Error GoTo LoadError
+        DataExplorerShowLoading True
+        ' CRITICAL: do not initialize Hypergrid with an empty schema when the
+        ' datasource cannot be opened. loadData() can commit that zero-column
+        ' schema, and a later successful load is then rejected as a schema
+        ' change. Validate/bind BEFORE calling loadData for the first time.
+        If rs Is Nothing Then
+            Dim initialSource As String = mDeferredFileData
+            If Len(initialSource) = 0 And DataExplorerHasSavedSource() Then _
+                initialSource = DataExplorerSettingsJson(mFileDefinition)
+            If Len(initialSource) = 0 Then
+                ' New .tbdata: show Connection Settings without an error banner.
+                DataExplorerShowLoading False
+                DataExplorerOpenConnectionSettings ""
+                Return
+            End If
+            RebindDataExplorerSource initialSource
+            mDeferredFileData = ""
+            mSourceError = ""
+        End If
+        Dim savedWidths As String = ""
+        Dim savedZoom As Long = 100
+        ' Defaults match the Tools menu for older .tbdata documents.
+        mShowNulls = False
+        mShowAlternateRows = True
+        mShowGridLines = True
+        If Not mFileDefinition Is Nothing Then
+            ' Optional settings are read independently: a missing widths key
+            ' must not prevent restoring a valid saved zoom (or vice versa).
+            On Error Resume Next
+            savedWidths = CStr(mFileDefinition.Item("columnWidths"))
+            Err.Clear
+            savedZoom = CLng(mFileDefinition.Item("zoom"))
+            If Err.Number <> 0 Then savedZoom = 100
+            Err.Clear
+            If DataExplorerDictionaryHasKey(mFileDefinition, "showNulls") Then
+                mShowNulls = CBool(mFileDefinition.Item("showNulls"))
+                If Err.Number <> 0 Then mShowNulls = False
+                Err.Clear
+            End If
+            If DataExplorerDictionaryHasKey(mFileDefinition, "showAlternateRows") Then
+                mShowAlternateRows = CBool(mFileDefinition.Item("showAlternateRows"))
+                If Err.Number <> 0 Then mShowAlternateRows = True
+                Err.Clear
+            End If
+            If DataExplorerDictionaryHasKey(mFileDefinition, "showGridLines") Then
+                mShowGridLines = CBool(mFileDefinition.Item("showGridLines"))
+                If Err.Number <> 0 Then mShowGridLines = True
+                Err.Clear
+            End If
+            On Error GoTo LoadError
+        End If
+        If savedZoom < 25 Or savedZoom > 400 Then savedZoom = 100
+        mGridZoom = savedZoom
+        mTimeoutSeconds = DataExplorerReadSavedTimeout()
+        mSavedColumnWidths = savedWidths
+        If Not mLoadingOverlay Is Nothing Then _
+            mLoadingOverlay.Properties.innerHTML = "<div class=""de-hypergrid-spinner""></div><div>Loading...</div>"
+        DataExplorerShowLoading True
+        ' An old or incompatible visual preference must never block loading.
+        On Error Resume Next
+        DataExplorerGridAction "setTimeout", mTimeoutSeconds * 1000
+        Err.Clear
+        DataExplorerGridAction "setZoom", mGridZoom
+        Err.Clear
+        DataExplorerGridAction "showNulls", mShowNulls
+        Err.Clear
+        DataExplorerGridAction "showAlternateRowColors", mShowAlternateRows
+        Err.Clear
+        DataExplorerGridAction "showGridLines", mShowGridLines
+        Err.Clear
+        DataExplorerUpdateMenuLabels
+        If Len(mSavedColumnWidths) Then
+            DataExplorerGridAction "setColumnWidths", mSavedColumnWidths
+        End If
+        If Err.Number <> 0 Then
+            Addin.Host.DebugConsole.PrintText "Data Explorer: saved column widths could not be restored: " & Err.Description
+        End If
+        Err.Clear
+        On Error GoTo LoadError
+        DataExplorerGridAction "loadData"
+        ' For empty tables there may be no onGetRows; apply once here too.
+        DataExplorerSyncColumnGlyphs
+        Return
+    LoadError:
+        mSourceError = Err.Description
+        DataExplorerShowSourceError mSourceError
+        Addin.Host.DebugConsole.PrintText "Data Explorer: Hypergrid startup failed: " & Err.Description
+    End Sub
+
+    ' Save view settings with column widths in the designer's file data.
+    ' Sort/filter run entirely in twinBASIC's ADO client cursor, not Tabulator.
+    ' The existing cursor must be client-side for the provider-independent
+    ' ADODB Sort and Filter properties to be available.
+    Private Sub ApplyDataExplorerViewTo(ByVal target As ADODB.Recordset, ByVal sortSettings As Dictionary, ByVal filterSettings As Dictionary)
+        If target Is Nothing Then Return
+        target.Filter = adFilterNone
+        target.Sort = ""
+        Dim criteria As String = ""
+        Dim key As Variant
+        If Not filterSettings Is Nothing Then
+            For Each key In filterSettings.Keys
+                Dim name As String = CStr(key)
+                ' Legacy filters are plain strings. New filters are dictionaries:
+                ' {"op":"contains|equals|notEquals|startsWith|endsWith|gt|gte|lt|lte|isNull|isNotNull", "value":"..."}.
+                Dim spec As Dictionary = Nothing
+                On Error Resume Next
+                Set spec = filterSettings.Item(key)
+                Err.Clear
+                On Error GoTo 0
+                Dim value As String = ""
+                Dim operation As String = ""
+                If Not spec Is Nothing Then
+                    On Error Resume Next
+                    value = CStr(spec.Item("value"))
+                    operation = CStr(spec.Item("op"))
+                    Err.Clear
+                    On Error GoTo 0
+                Else
+                    value = CStr(filterSettings.Item(key))
+                End If
+                Dim fld As ADODB.Field = target.Fields.Item(name)
+                Dim kind As String = GetTabulatorFieldType(fld.Type)
+                If Len(operation) = 0 Then
+                    If kind = "string" Or kind = "text" Then
+                        operation = "contains"
+                    Else
+                        operation = "equals"
+                    End If
+                End If
+                If Len(value) Or operation = "isNull" Or operation = "isNotNull" Then
+                    Dim item As String = ""
+                    Dim fieldName As String = "[" & Replace(name, "]", "]]") & "]"
+                    If operation = "isNull" Then
+                        item = fieldName & " IS NULL"
+                    ElseIf operation = "isNotNull" Then
+                        item = fieldName & " IS NOT NULL"
+                    Else
+                        Dim comparison As String = ""
+                        Select Case operation
+                            Case "equals": comparison = " = "
+                            Case "notEquals": comparison = " <> "
+                            Case "gt": comparison = " > "
+                            Case "gte": comparison = " >= "
+                            Case "lt": comparison = " < "
+                            Case "lte": comparison = " <= "
+                            Case "contains", "startsWith", "endsWith"
+                                If kind <> "string" And kind <> "text" Then Err.Raise vbObjectError + 239, , "Text filter operator not supported for " & name
+                            Case Else
+                                Err.Raise vbObjectError + 238, , "Unknown filter operator for " & name & ": " & operation
+                        End Select
+                        Select Case kind
+                            Case "string", "text"
+                                If operation = "contains" Or operation = "startsWith" Or operation = "endsWith" Then
+                                    Dim escaped As String = Replace(Replace(Replace(value, "'", "''"), "%", "[%]"), "_", "[_]")
+                                    If operation = "contains" Or operation = "endsWith" Then escaped = "%" & escaped
+                                    If operation = "contains" Or operation = "startsWith" Then escaped &= "%"
+                                    item = fieldName & " LIKE '" & escaped & "'"
+                                Else
+                                    item = fieldName & comparison & "'" & Replace(value, "'", "''") & "'"
+                                End If
+                            Case "boolean"
+                                If operation <> "equals" And operation <> "notEquals" Then Err.Raise vbObjectError + 240, , "Invalid Boolean filter operator for " & name
+                                Dim lowered As String = LCase$(Trim$(value))
+                                If lowered = "true" Or lowered = "yes" Or lowered = "1" Then
+                                    item = fieldName & comparison & "True"
+                                ElseIf lowered = "false" Or lowered = "no" Or lowered = "0" Then
+                                    item = fieldName & comparison & "False"
+                                Else
+                                    Err.Raise vbObjectError + 231, , "Boolean filter must be Yes or No"
+                                End If
+                            Case "number"
+                                If Not IsNumeric(value) Then Err.Raise vbObjectError + 232, , "Numeric filter expected for " & name
+                                item = fieldName & comparison & Replace(value, ",", ".")
+                            Case "datetime"
+                                If Not IsDate(value) Then Err.Raise vbObjectError + 234, , "Date/time filter expected for " & name
+                                item = fieldName & comparison & "#" & CStr(CDate(value)) & "#"
+                            Case Else
+                                If operation <> "equals" And operation <> "notEquals" Then Err.Raise vbObjectError + 241, , "Unsupported filter operator for " & name
+                                item = fieldName & comparison & "'" & Replace(value, "'", "''") & "'"
+                        End Select
+                    End If
+                    If Len(criteria) Then criteria &= " AND "
+                    criteria &= "(" & item & ")"
+                End If
+            Next
+        End If
+        If Len(criteria) Then target.Filter = criteria
+        If Not sortSettings Is Nothing Then
+            Dim sortField As String = ""
+            Dim direction As String = "ASC"
+            On Error Resume Next
+            sortField = CStr(sortSettings.Item("field"))
+            direction = UCase$(CStr(sortSettings.Item("direction")))
+            Err.Clear
+            On Error GoTo 0
+            If Len(sortField) Then
+                If direction <> "DESC" Then direction = "ASC"
+                Dim selectedSortField As ADODB.Field = target.Fields.Item(sortField)
+                If selectedSortField.Type = adLongVarWChar Or selectedSortField.Type = adLongVarChar Then
+                    Err.Raise vbObjectError + 236, , "This long-text/Memo column cannot be sorted by the ADO client cursor. Use a short-text field or a server-side query."
+                End If
+                On Error Resume Next
+                target.Sort = "[" & Replace(sortField, "]", "]]") & "] " & direction
+                If Err.Number <> 0 Then
+                    Err.Clear
+                    target.Sort = sortField & " " & direction
+                End If
+                If Err.Number <> 0 Then
+                    Dim sortErrorText As String = Err.Description
+                    Err.Clear
+                    On Error GoTo 0
+                    Err.Raise vbObjectError + 237, , "ADO cannot sort '" & sortField & "': " & sortErrorText
+                End If
+                On Error GoTo 0
+            End If
+        End If
+    End Sub
+
+    ' Identity generation changes only after a complete, successful view switch.
+    Private Sub ApplyDataExplorerView()
+        ApplyDataExplorerViewTo rs, mViewSort, mViewFilters
+        mIdentityGeneration += 1
+    End Sub
+
+    ' Prepare view on a separate ADO clone; leave the live cursor, identity,
+    ' document settings and UI untouched if validation or persistence fails.
+    Private Sub OnSetView(ByVal e As HtmlEventProperties)
+        On Error GoTo ViewEventError
+        Dim request As Dictionary = JsonConverter.ParseJson(CStr(e.view))
+        Dim result As String = DataExplorerSetView(request)
+        If result = "OK" Then DataExplorerSyncColumnGlyphs
+        e.AsyncResultResolver.Resolve(result)
+        Return
+    ViewEventError:
+        e.AsyncResultResolver.Resolve("ERROR: " & Err.Description)
+    End Sub
+
+    Private Function DataExplorerSetView(ByVal request As Dictionary) As String
+        On Error GoTo ViewError
+        If rs Is Nothing Or mFileDefinition Is Nothing Then
+            Return "ERROR: No active datasource"
+        End If
+        Dim candidateSort As Dictionary = New Dictionary
+        Dim candidateFilters As Dictionary = New Dictionary
+        Dim rawSort As Dictionary = request.Item("sort")
+        Dim sortName As String = ""
+        Dim direction As String = ""
+        On Error Resume Next
+        sortName = CStr(rawSort.Item("field"))
+        direction = UCase$(CStr(rawSort.Item("direction")))
+        Err.Clear
+        On Error GoTo ViewError
+        If Len(sortName) Then
+            Dim sortField As ADODB.Field = rs.Fields.Item(sortName)
+            If direction <> "ASC" And direction <> "DESC" Then
+                Err.Raise vbObjectError + 233, , "Invalid sort direction"
+            End If
+            candidateSort.Item("field") = sortField.Name
+            candidateSort.Item("direction") = direction
+        End If
+        Dim rawFilters As Dictionary = request.Item("filters")
+        Dim key As Variant
+        For Each key In rawFilters.Keys
+            Dim filterField As ADODB.Field = rs.Fields.Item(CStr(key))
+            Dim filterSpec As Dictionary = Nothing
+            On Error Resume Next
+            Set filterSpec = rawFilters.Item(key)
+            Err.Clear
+            On Error GoTo ViewError
+            If Not filterSpec Is Nothing Then
+                Dim filterOp As String = CStr(filterSpec.Item("op"))
+                Dim filterValue As String = ""
+                On Error Resume Next
+                filterValue = CStr(filterSpec.Item("value"))
+                Err.Clear
+                On Error GoTo ViewError
+                If Len(filterValue) Or filterOp = "isNull" Or filterOp = "isNotNull" Then
+                    Dim cleanSpec As Dictionary = New Dictionary
+                    cleanSpec.Item("op") = filterOp
+                    cleanSpec.Item("value") = filterValue
+                    candidateFilters.Item(filterField.Name) = cleanSpec
+                End If
+            Else
+                Dim filterText As String = CStr(rawFilters.Item(key))
+                If Len(filterText) Then candidateFilters.Item(filterField.Name) = filterText
+            End If
+        Next
+
+        If mSqlPaged Then
+            Dim newCount As Long = DataExplorerSqlPagedCount(candidateFilters)
+            Dim newFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+            newFile.Item("sort") = candidateSort
+            newFile.Item("filters") = candidateFilters
+            Dim newBytes() As Byte = StrConv(DataExplorerSettingsJson(newFile), vbFromUnicode)
+            mWritingFileData = True
+            DesignerHostSite.SetFileData newBytes
+            mWritingFileData = False
+            Set mFileDefinition = newFile
+            Set mViewSort = candidateSort
+            Set mViewFilters = candidateFilters
+            mSqlPageRowCount = newCount
+            mIdentityGeneration += 1
+            Return "OK"
+        End If
+        Dim candidate As ADODB.Recordset = rs.Clone()
+        ' Errors here leave the original recordset completely unchanged.
+        ApplyDataExplorerViewTo candidate, candidateSort, candidateFilters
+        Dim candidateFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+        candidateFile.Item("sort") = candidateSort
+        candidateFile.Item("filters") = candidateFilters
+        Dim bytes() As Byte = StrConv(DataExplorerSettingsJson(candidateFile), vbFromUnicode)
+        mWritingFileData = True
+        DesignerHostSite.SetFileData bytes
+        mWritingFileData = False
+
+        Dim oldCursor As ADODB.Recordset = rs
+        Set rs = candidate
+        Set mFileDefinition = candidateFile
+        Set mViewSort = candidateSort
+        Set mViewFilters = candidateFilters
+        mIdentityGeneration += 1
+        On Error Resume Next
+        If oldCursor.State = adStateOpen Then oldCursor.Close
+        Return "OK"
+    ViewError:
+        Dim viewErrorMessage As String = Err.Description
+        mWritingFileData = False
+        ' candidate was never published on failure.
+        On Error Resume Next
+        If Not candidate Is Nothing Then
+            If candidate.State = adStateOpen Then candidate.Close
+        End If
+        Return "ERROR: " & viewErrorMessage
+    End Function
+
+    ' Refresh validates a replacement cursor before publishing it.
+    Private Sub OnRefreshData(ByVal e As HtmlEventProperties)
+        DebugLog("Pressed the Refresh button")
+        On Error GoTo RefreshError
+        Dim sourceJson As String = mDeferredFileData
+        If Len(sourceJson) = 0 Then
+            If mFileDefinition Is Nothing Then
+                e.AsyncResultResolver.Resolve("ERROR: No active datasource")
+                Return
+            End If
+            sourceJson = DataExplorerSettingsJson(mFileDefinition)
+        End If
+        RebindDataExplorerSource(sourceJson)
+        mDeferredFileData = ""
+        e.AsyncResultResolver.Resolve("OK")
+        Return
+    RefreshError:
+        e.AsyncResultResolver.Resolve("ERROR: " & Err.Description)
+    End Sub
+
+    Private Sub Designer_OnAttached(ByVal DesignerHost As DesignerHost)
+        Set DesignerHostSite = DesignerHost
+
+    End Sub
+
+    ' A data-source rebind never constructs designer DOM nodes. A changed
+    ' document definition is applied only on an explicit grid reload.
+    ' Fully stage and validate a candidate before replacing any active state.
+    ' This is also the single implementation used by Refresh and source changes.
+    Private Sub RebindDataExplorerSource(ByVal fileData As String)
+        On Error GoTo SourceError
+        Dim candidateFile As Dictionary = JsonConverter.ParseJson(fileData)
+        Dim candidateWidths As Dictionary = Nothing  ' No legacy width map; controller persists JSON under columnWidths.
+        Dim candidateSort As Dictionary = New Dictionary
+        Dim candidateFilters As Dictionary = New Dictionary
+        On Error Resume Next
+        Set candidateSort = candidateFile.Item("sort")
+        Set candidateFilters = candidateFile.Item("filters")
+        Err.Clear
+        On Error GoTo SourceError
+
+        Dim candidateConnection As String = CStr(candidateFile.Item("connection"))
+        Dim candidateTable As String = ""
+        Dim candidateQuery As String = ""
+        Dim candidateSql As String = ""
+        Dim unifiedSource As String = ""
+        On Error Resume Next
+        unifiedSource = Trim$(CStr(candidateFile.Item("source")))
+        Err.Clear
+        On Error GoTo SourceError
+        If Len(candidateConnection) = 0 Then Err.Raise vbObjectError + 313, , "A connection string is required"
+        If Len(unifiedSource) = 0 Then Err.Raise vbObjectError + 314, , "A Data Source (source) is required"
+        Dim unifiedNamedSource As Boolean = False
+        If DataExplorerSourceIsStatement(unifiedSource) Then
+            candidateSql = unifiedSource
+        Else
+            ' Resolve a simple object name as a table, then a named query.
+            candidateTable = unifiedSource
+            unifiedNamedSource = True
+        End If
+
+        Dim candidateQuote As String = "["
+        Dim connectionName As String = UCase$(candidateConnection)
+        If InStr(connectionName, "POSTGRES") Or InStr(connectionName, "PSQLODBC") Then candidateQuote = """"
+        If InStr(connectionName, "MYSQL") Or InStr(connectionName, "MARIADB") Then candidateQuote = "`"
+        Dim serverTable As Boolean = _
+            (InStr(connectionName, "SQL SERVER") > 0 Or _
+             InStr(connectionName, "MSOLEDBSQL") > 0 Or _
+             InStr(connectionName, "SQLOLEDB") > 0 Or _
+             InStr(connectionName, "SQLNCLI") > 0 Or _
+             InStr(connectionName, "POSTGRES") > 0 Or _
+             InStr(connectionName, "PSQLODBC") > 0 Or _
+             InStr(connectionName, "MYSQL") > 0 Or _
+             InStr(connectionName, "MARIADB") > 0)
+        Dim candidateOrderBy As String = ""
+        If DataExplorerTryBindSqlPaged(candidateFile, candidateConnection, candidateTable, candidateQuery, _
+            candidateSql, candidateWidths, candidateSort, candidateFilters) Then Return
+        ' Keep any currently published paged source intact until the new
+        ' legacy cursor has opened and validated successfully.
+        Dim connectStarted As Double = CDbl(Timer)
+        Dim candidateCursor As New ADODB.Recordset
+        candidateCursor.CursorLocation = adUseClient
+        candidateCursor.ActiveConnection = candidateConnection
+        DataExplorerTrace "Open ADO connection", DataExplorerElapsedMs(connectStarted)
+        DataExplorerTrace "Initial cursor requested", 0, "CursorLocation=adUseClient (3), CursorType=adOpenStatic (3), LockType=adLockReadOnly (1)"
+        Dim openRecordsetStarted As Double = CDbl(Timer)
+        If Len(candidateTable) Then
+            On Error Resume Next
+            candidateOrderBy = GetTableDefaultOrderBy(candidateCursor.ActiveConnection, candidateTable, candidateQuote)
+            Err.Clear
+            On Error GoTo SourceError
+            Dim statement As String = "SELECT * FROM " & QuoteDataExplorerIdentifier(candidateTable, candidateQuote)
+            If Len(candidateOrderBy) Then statement &= " ORDER BY " & candidateOrderBy
+            If unifiedNamedSource Then
+                On Error Resume Next
+                If serverTable Then
+                    candidateCursor.Open statement, , adOpenStatic, adLockReadOnly
+                Else
+                    candidateCursor.Open statement, , adOpenStatic, adLockReadOnly
+                End If
+                Dim namedTableError As Long = Err.Number
+                Err.Clear
+                On Error GoTo SourceError
+                If namedTableError <> 0 Then
+                    ' A saved QueryDef/procedure can be named without a type.
+                    candidateCursor.Open unifiedSource, , adOpenStatic, adLockReadOnly
+                    candidateQuery = unifiedSource
+                    candidateTable = ""
+                    candidateOrderBy = ""
+                End If
+            ElseIf serverTable Then
+                candidateCursor.Open statement, , adOpenStatic, adLockReadOnly
+            Else
+                candidateCursor.Open statement, , adOpenStatic, adLockReadOnly
+            End If
+        ElseIf Len(candidateQuery) Then
+            candidateCursor.Open candidateQuery, , adOpenStatic, adLockReadOnly
+        Else
+            candidateCursor.Open candidateSql, , adOpenStatic, adLockReadOnly
+        End If
+
+        DataExplorerTrace "Open initial ADO Recordset", DataExplorerElapsedMs(openRecordsetStarted), _
+            "mode=" & IIf(Len(candidateTable) > 0, "table", IIf(Len(candidateQuery) > 0, "query", "sql"))
+        DataExplorerTrace "Initial cursor actual", 0, DataExplorerCursorDetails(candidateCursor)
+        ' Validate sort/filter before changing the public cursor or identity.
+        Dim viewStarted As Double = CDbl(Timer)
+        ApplyDataExplorerViewTo candidateCursor, candidateSort, candidateFilters
+        DataExplorerTrace "Apply initial sort/filter", DataExplorerElapsedMs(viewStarted)
+        ' Publication has only assignments and defensive disposal afterward.
+        Dim previousCursor As ADODB.Recordset = rs
+        Dim previousPagingConnection As ADODB.Connection = mSqlPageConnection
+        Set rs = candidateCursor
+        Set mFileDefinition = candidateFile
+        Set mViewSort = candidateSort
+        Set mViewFilters = candidateFilters
+        mSqlPaged = False
+        mIdentityGeneration += 1
+        Set mSqlPageConnection = Nothing
+        mIdentifierQuote = candidateQuote
+        connectionStr = candidateConnection
+        tableName = candidateTable
+        queryName = candidateQuery
+        sqlString = candidateSql
+        On Error Resume Next
+        If Not previousCursor Is Nothing Then
+            If previousCursor.State = adStateOpen Then previousCursor.Close
+        End If
+        If Not previousPagingConnection Is Nothing Then
+            If previousPagingConnection.State = adStateOpen Then previousPagingConnection.Close
+        End If
+        Return
+    SourceError:
+        Dim sourceError As String = Err.Description
+        DataExplorerTrace "Open/rebind FAILED", DataExplorerElapsedMs(connectStarted), sourceError
+        On Error Resume Next
+        If Not candidateCursor Is Nothing Then
+            If candidateCursor.State = adStateOpen Then candidateCursor.Close
+        End If
+        On Error GoTo 0
+        Err.Raise vbObjectError + 291, , "Data Explorer source change failed; original datasource retained: " & sourceError
+    End Sub
+
+    Private Sub Designer_OnFileDataChanged(byteData() As Byte)
+        On Error GoTo FileChangeError
+        If mWritingFileData Then Return
+        mFileDataReceived = True
+        Dim fileData As String = ""
+        ' A brand-new .tbdata document may contain zero bytes.
+        On Error Resume Next
+        fileData = StrConv(byteData, vbUnicode)
+        Err.Clear
+        On Error GoTo FileChangeError
+        If mDomReady And Not rs Is Nothing Then
+            ' replace its backing cursor until the user explicitly Refreshes.
+            mDeferredFileData = fileData
+            Return
+        End If
+        ' Empty or malformed JSON is an *unconfigured document*, not a
+        ' provider failure. Always construct the header and Settings button.
+        ' No error dialog should appear merely because a new file is blank.
+        Dim parsedDocument As Dictionary = Nothing
+        Dim sourceName As String = ""
+        Dim sourceConnection As String = ""
+        If Len(Trim$(fileData)) Then
+            On Error Resume Next
+            Set parsedDocument = JsonConverter.ParseJson(fileData)
+            Dim fileParseError As String = ""
+            If Err.Number <> 0 Then fileParseError = Err.Description
+            Err.Clear
+            On Error GoTo FileChangeError
+            If Len(fileParseError) Then
+                Err.Raise vbObjectError + 688, , "Unable to read saved datasource settings: " & fileParseError
+            End If
+        End If
+        If Not parsedDocument Is Nothing Then
+            On Error Resume Next
+            sourceConnection = Trim$(CStr(parsedDocument.Item("connection")))
+            sourceName = Trim$(CStr(parsedDocument.Item("source")))
+            Err.Clear
+            On Error GoTo FileChangeError
+        End If
+        If parsedDocument Is Nothing Then Set parsedDocument = New Dictionary
+        Dim incomingConfigured As Boolean = (Len(sourceConnection) > 0 And Len(sourceName) > 0)
+        DebugLog(("Data Explorer [startup] FileDataChanged: bytes=" & _
+            CStr(Len(fileData)) & ", configured=" & CStr(incomingConfigured) & _
+            ", domReady=" & CStr(mDomReady) & ", previousConfigured=" & CStr(DataExplorerHasSavedSource())))
+        ' A zero-byte notification during initial designer creation must not
+        ' overwrite a valid configuration delivered moments earlier.  This is
+        ' particularly important when the WebView/ODBC connection timing varies.
+        If Not incomingConfigured And Len(Trim$(fileData)) = 0 And _
+                DataExplorerHasSavedSource() And mDomReady And rs Is Nothing Then
+            DebugLog("Data Explorer [startup] Ignoring transient empty file-data notification")
+            Return
+        End If
+        Set mFileDefinition = parsedDocument
+        ' Keep cached visual settings available even before the ADO bind.
+        mSourceError = ""
+        ' Keep a valid initial configuration for the first onGetInfo request.
+        ' This allows the designer and centred spinner to paint before ADO opens.
+        ' Invalid/blank documents remain unconfigured and open Settings silently.
+        If Len(sourceConnection) And Len(sourceName) Then
+            mDeferredFileData = fileData
+        Else
+            mDeferredFileData = ""
+        End If
+        ' File delivery may occur after Ready() has constructed the designer.
+        ' Update its configuration without adding a second header/grid.
+        If mDomReady Then
+            If rs Is Nothing And incomingConfigured Then DataExplorerLoadHypergrid
+            Return
+        End If
+        ' Preserve the proven root-level tabulator host and callback wiring.
+        ' Add the header separately, like ICO Designer, without wrapping MyDatasheet.
+        DesignerHostSite.ApplyCss _
+            "#DataExplorerHeader{position:relative;z-index:180;min-height:50px;display:flex;align-items:center;gap:12px;padding:5px 12px;border-bottom:1px solid var(--themeAddinBorderColor,#364257);background:var(--themeAddinPanelBackColor,#252f42);color:var(--themeAddinForeColor,#e8eefb);box-sizing:border-box;flex:0 0 auto;font:13px 'Segoe UI',Arial,sans-serif;}" & _
+            "#DataExplorerHeading{font-size:17px;font-weight:600;letter-spacing:.2px;white-space:nowrap;}" & _
+            "#DataExplorerControls{min-width:0;flex:1;display:flex;gap:8px;justify-content:flex-end;align-items:center;}" & _
+            "#DataExplorerRefresh{height:32px;min-height:32px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;padding:0 10px;font:12px 'Segoe UI',Arial,sans-serif;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;cursor:pointer;}" & _
+            "#DataExplorerTools{height:32px;min-height:32px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;padding:0 10px;font:12px 'Segoe UI',Arial,sans-serif;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;cursor:pointer;}" & _
+            "#DataExplorerSettings{height:32px;width:32px;min-width:32px;display:inline-grid;place-items:center;padding:0;box-sizing:border-box;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;cursor:pointer;}" & _
+            "#DataExplorerSettings:hover{border-color:var(--themeAddinAccentBackColor,#207ac8);}" & _
+            "#DataExplorerZoomOut,#DataExplorerZoomIn{height:32px;width:32px;min-width:32px;display:inline-grid;place-items:center;padding:0;box-sizing:border-box;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);border-radius:5px;cursor:pointer;}" & _
+            "#DataExplorerZoomOut:hover,#DataExplorerZoomIn:hover{border-color:var(--themeAddinAccentBackColor,#207ac8);}" & _
+            "#DataExplorerTools:hover{border-color:var(--themeAddinAccentBackColor,#207ac8);}" & _
+            "#DataExplorerToolsWrap{position:relative;display:inline-flex;align-items:center;}" & _
+            "#DataExplorerToolsMenu{display:none;position:absolute;right:0;top:calc(100% + 5px);width:285px;max-height:min(72vh,520px);overflow-y:auto;z-index:190;padding:6px;box-sizing:border-box;border-radius:5px;border:1px solid var(--themeAddinBorderColor,#53647f);background:var(--themeAddinPanelBackColor,#252f42);color:var(--themeAddinForeColor,#edf2fb);box-shadow:0 8px 20px rgba(0,0,0,.35);font:12px 'Segoe UI',Arial,sans-serif;}" & _
+            "#DataExplorerToolsMenu button{display:block;width:100%;box-sizing:border-box;border:0;border-radius:3px;padding:7px 10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;}" & _
+            "#DataExplorerToolsMenu button:hover:not(:disabled){background:var(--themeAddinAccentBackColor,#207ac8);color:var(--themeAddinAccentForeColor,#fff);}" & _
+            "#DataExplorerToolsMenu button:disabled{opacity:.38;cursor:default;}" & _
+            "#DataExplorerToolsMenu .de-tools-divider{height:1px;margin:5px 3px;background:var(--themeAddinBorderColor,#53647f);}" & _
+            "#DataExplorerToolsMenu .de-tools-check{display:inline-block;width:25px;min-width:25px;margin-right:5px;text-align:center;box-sizing:border-box;font-weight:600;}" & _
+            "#DataExplorerColumnMenu{display:none;position:fixed;left:0;top:0;width:220px;max-height:calc(100vh - 8px);overflow-y:auto;z-index:190;padding:6px;box-sizing:border-box;border-radius:5px;border:1px solid var(--themeAddinBorderColor,#53647f);background:var(--themeAddinPanelBackColor,#252f42);color:var(--themeAddinForeColor,#edf2fb);box-shadow:0 8px 20px rgba(0,0,0,.35);font:12px 'Segoe UI',Arial,sans-serif;}" & _
+            "#DataExplorerColumnMenu button{display:block;width:100%;box-sizing:border-box;border:0;border-radius:3px;padding:7px 10px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;}" & _
+            "#DataExplorerColumnMenu button:hover:not(:disabled){background:var(--themeAddinAccentBackColor,#207ac8);color:var(--themeAddinAccentForeColor,#fff);}" & _
+            "#DataExplorerColumnMenu button:disabled{opacity:.38;cursor:default;}" & _
+            "#DataExplorerColumnMenu .de-tools-divider{height:1px;margin:5px 3px;background:var(--themeAddinBorderColor,#53647f);}" & _
+            "#DataExplorerColumnMenu .de-tools-check{display:inline-block;width:25px;min-width:25px;margin-right:5px;text-align:center;box-sizing:border-box;font-weight:600;}" & _
+            "#DataExplorerColumnMenu .de-filter-panel{display:none;padding:5px 7px 7px;}" & _
+            "#DataExplorerColumnMenu .de-filter-panel label{display:block;margin:5px 0 3px;opacity:.85;}" & _
+            "#DataExplorerColumnMenu .de-filter-panel select,#DataExplorerColumnMenu .de-filter-panel input{display:block;width:100%;height:27px;box-sizing:border-box;background:var(--themeAddinControlBackColor,#35445e);color:var(--themeAddinForeColor,#edf2fb);border:1px solid var(--themeAddinBorderColor,#53647f);padding:3px 5px;font:inherit;}" & _
+            "#DataExplorerColumnMenu .de-filter-actions{display:flex;gap:6px;margin-top:9px;}" & _
+            "#DataExplorerColumnMenu .de-filter-actions button{border:1px solid var(--themeAddinBorderColor,#53647f);text-align:center;padding:5px;}" & _
+            "#DataExplorerMenuDismiss{display:none;position:absolute;inset:0;z-index:170;background:transparent;}" & _
+            "#DataExplorerHeaderMenuDismiss{display:none;position:absolute;inset:0;z-index:185;background:transparent;}" & _
+            "#DataExplorerLoading{white-space:pre-line;text-align:center;padding:18px;box-sizing:border-box;display:flex;position:absolute;top:50px;left:0;right:0;bottom:0;z-index:160;flex-direction:column;align-items:center;justify-content:center;gap:13px;background:var(--themeAddinBackColor,#202938);color:var(--themeAddinForeColor,#edf2fb);font:13px 'Segoe UI',Arial,sans-serif;pointer-events:none;}" & _
+            "#DataExplorerLoading .de-hypergrid-spinner{width:26px;height:26px;box-sizing:border-box;border:3px solid var(--themeAddinBorderColor,#53647f);border-top-color:var(--themeAddinAccentBackColor,#207ac8);border-radius:50%;animation:de-hypergrid-spin .7s linear infinite;}" & _
+            "@keyframes de-hypergrid-spin{to{transform:rotate(360deg)}}" & _
+            "#DataExplorerRefresh:hover:not(:disabled){border-color:var(--themeAddinAccentBackColor,#207ac8);filter:brightness(1.08);}" & _
+            "#DataExplorerRefresh:disabled{opacity:.6;cursor:default;}" & _
+            "#MyDatasheet{display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0;width:100%;overflow:hidden;background:var(--themeAddinBackColor);}"
+
+        ' Light-theme unused grid underlay (only visible where the canvas does
+        ' not draw opaque pixels). OS light mode may differ from the IDE theme;
+        ' a canvas-drawn unused area requires a controller theme API instead.
+        DesignerHostSite.ApplyCss _
+            "@media (prefers-color-scheme: light){#MyDatasheet{background:#0!important;}#MyDatasheet>hypergrid{background:#d2d5da!important;}}"
+
+        DesignerHostSite.ApplyCss _
+            "#MyDatasheet .de-grid-viewport{position:relative;display:flex;flex:1 1 0%;min-height:0;min-width:0;overflow:hidden;background:var(--themeAddinBackColor);}" & _
+            "#MyDatasheet .de-grid-viewport>.de-v2{flex:1 1 0%;height:100%;min-height:0;min-width:0;}" & _
+            "#MyDatasheet .de-loading-overlay{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--themeAddinBackColor);color:var(--themeAddinForeColor);font:13px 'Segoe UI',Arial,sans-serif;text-align:center;pointer-events:auto;}" & _
+            "#MyDatasheet .de-loading-overlay[hidden]{display:none!important;}" & _
+            "#MyDatasheet .de-spinner[hidden],#MyDatasheet .de-recovery-actions[hidden]{display:none!important;}" & _
+            "#MyDatasheet .de-recovery-actions{display:flex;gap:10px;align-items:center;justify-content:center;}" & _
+            "#MyDatasheet .de-recovery-button{cursor:pointer;padding:7px 17px;border:1px solid var(--themeAddinBorderColor);border-radius:5px;color:var(--themeAddinForeColor);background:var(--themeAddinControlBackColor);font:13px 'Segoe UI',Arial,sans-serif;}" & _
+            "#MyDatasheet .de-loading-text{max-width:90%;padding:0 10px;}" & _
+            "#MyDatasheet .de-spinner{display:inline-block;width:24px;height:24px;border:3px solid color-mix(in srgb,var(--themeAddinForeColor) 18%,transparent);border-top-color:var(--themeAddinAccentBackColor);border-radius:50%;box-sizing:border-box;animation:de-spin .7s linear infinite;flex-shrink:0;}" & _
+            "@keyframes de-spin{to{transform:rotate(360deg)}}" & _
+            "#MyDatasheet .de-dialog-buttons button.de-applying{display:inline-flex;align-items:center;gap:7px;cursor:wait;opacity:.85;}" & _
+            "#MyDatasheet .de-apply-spinner{display:none;width:13px;height:13px;border-width:2px;}" & _
+            "#MyDatasheet .de-applying .de-apply-spinner{display:inline-block;}" & _
+            "#MyDatasheet .de-v2.tabulator{flex:1 1 auto;min-height:0;min-width:0;background:var(--themeAddinBackColor);color:var(--themeAddinForeColor);border:1px solid var(--themeAddinBorderColor);font:12px 'Segoe UI',Arial,sans-serif;box-sizing:border-box}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-tableholder,#MyDatasheet .de-v2.tabulator .tabulator-tableholder .tabulator-table{background:var(--themeAddinBackColor)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-header,#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-header-contents,#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-headers{background:var(--themeAddinBackColor);border-bottom:0}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-col{background:var(--themeAddinPanelBackColor);color:var(--themeAddinForeColor);min-height:21px;border:0!important;border-right:1px solid var(--themeAddinBorderColor)!important;border-bottom:1px solid var(--themeAddinBorderColor)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-col .tabulator-col-content{padding:2px 5px;min-height:20px;box-sizing:border-box}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-col .tabulator-col-title{text-align:center;font-weight:400;white-space:nowrap}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row{min-height:21px;background:var(--themeAddinControlBackColor);color:var(--themeAddinForeColor)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row.tabulator-row-even{background:color-mix(in srgb,var(--themeAddinControlBackColor) 96%,var(--themeAddinForeColor) 4%)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell{padding:1px 4px;line-height:19px;box-sizing:border-box;white-space:nowrap;overflow:hidden;border:0;border-right:1px solid var(--themeAddinBorderColor);border-bottom:1px solid var(--themeAddinBorderColor)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.de-selector{position:relative;background:color-mix(in srgb,var(--themeAddinControlBackColor) 78%,var(--themeAddinPanelBackColor) 22%);padding:0;text-align:center;cursor:default;box-shadow:inset 0 -1px 0 var(--themeAddinBorderColor),inset -1px 0 0 var(--themeAddinBorderColor)}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row.de-active-row .tabulator-cell.de-selector{background:var(--themeAddinAccentBackColor)!important;color:var(--themeAddinAccentForeColor)!important}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.de-active-cell{outline:2px solid #4483d7!important;outline-offset:-2px}" & _
+            "#MyDatasheet .de-v2 .de-null,#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.de-binary{font-style:italic;opacity:.58}" & _
+            "#MyDatasheet .de-v2 .de-placeholder{display:inline-block;width:70%;height:9px;vertical-align:middle;border-radius:2px;background:color-mix(in srgb,var(--themeAddinSecondaryForeColor) 30%,var(--themeAddinControlBackColor) 70%);opacity:.8;animation:de-skeleton-pulse 1s ease-in-out infinite alternate;}" & _
+            "@keyframes de-skeleton-pulse{from{opacity:.32}to{opacity:.82}}" & _
+            "#MyDatasheet .de-v2 .de-ado-field-type{display:block;font-size:10px;font-style:italic;font-weight:400;opacity:.72;line-height:13px;white-space:nowrap;}" & _
+            "#MyDatasheet .de-v2.de-show-ado-types.tabulator .tabulator-header .tabulator-col .tabulator-col-content{min-height:36px!important;}" & _
+            "#MyDatasheet .de-v2.de-show-ado-types.tabulator .tabulator-header .tabulator-col{min-height:36px!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell input.de-bool{appearance:auto!important;width:13px!important;height:13px!important;min-width:13px!important;min-height:13px!important;max-width:13px!important;max-height:13px!important;margin:0!important;padding:0!important;vertical-align:middle!important;color-scheme:light;accent-color:var(--themeAddinAccentBackColor);pointer-events:none}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell:has(input.de-bool){text-align:center}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell:has(input.de-bool){position:relative!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell input.de-bool{position:absolute!important;top:50%!important;left:50%!important;transform:translate(-50%,-50%)!important;}" & _
+            "#MyDatasheet .de-status{flex:0 0 auto;display:flex;gap:8px;align-items:center;justify-content:space-between;min-height:23px;box-sizing:border-box;border-top:1px solid var(--themeAddinBorderColor);padding:2px 7px;background:var(--themeAddinPanelBackColor);color:var(--themeAddinForeColor);font:12px 'Segoe UI',Arial,sans-serif}" & _
+            "#MyDatasheet .de-status button{cursor:pointer;color:inherit;background:var(--themeAddinControlBackColor);border:1px solid var(--themeAddinBorderColor);font:inherit}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-tableholder{scrollbar-color:color-mix(in srgb,var(--themeAddinSecondaryForeColor) 35%,var(--themeAddinBackColor)) var(--themeAddinBackColor)}" & _
+            "#DataExplorerZoomOut,#DataExplorerZoomIn,#DataExplorerSettings{font-size:16px;line-height:1}"
+
+        ' All datasheet appearance and menus are authored by twinBASIC, not the adapter.
+        DesignerHostSite.ApplyCss _
+            "#MyDatasheet{position:relative;}" & _
+            "#MyDatasheet .de-v2.tabulator{font-size:var(--de-font-size,12px)!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row{height:var(--de-row-height,21px)!important;min-height:var(--de-row-height,21px)!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell{height:var(--de-row-height,21px)!important;line-height:calc(var(--de-row-height,21px) - 2px)!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.de-selector,#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.tabulator-row-header{width:20px!important;min-width:20px!important;max-width:20px!important;box-sizing:border-box;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row.de-range-row .tabulator-cell{background:var(--themeAddinAccentBackColor)!important;color:var(--themeAddinAccentForeColor)!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row .tabulator-cell.de-selected-column{background:color-mix(in srgb,var(--themeAddinAccentBackColor) 35%,var(--themeAddinControlBackColor))!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-header .tabulator-col.de-column-heading-selected{background:color-mix(in srgb,var(--themeAddinAccentBackColor) 40%,var(--themeAddinPanelBackColor))!important;}" & _
+            "#MyDatasheet .de-v2.de-hide-gridlines.tabulator .tabulator-row .tabulator-cell{border-right-color:transparent!important;border-bottom-color:transparent!important;}" & _
+            "#MyDatasheet .de-v2.de-no-stripes.tabulator .tabulator-row.tabulator-row-even{background:var(--themeAddinControlBackColor)!important;}" & _
+            "#MyDatasheet .de-status{min-height:24px;gap:7px;flex-shrink:0;}" & _
+            "#MyDatasheet .de-nav{display:flex;align-items:center;gap:3px;flex-shrink:0;}" & _
+            "#MyDatasheet .de-record-number{width:53px;text-align:center;background:var(--themeAddinControlBackColor);color:var(--themeAddinForeColor);border:1px solid var(--themeAddinBorderColor);height:20px;box-sizing:border-box;font:inherit;}" & _
+            "#MyDatasheet .de-nav .de-nav-button{width:23px;height:21px;display:grid;place-items:center;padding:0;line-height:1;font:inherit;cursor:pointer;}" & _
+            "#MyDatasheet .de-nav .de-nav-button:disabled{opacity:.4;cursor:default;}" & _
+            "#MyDatasheet .de-status-right{margin-left:auto;display:flex;gap:10px;align-items:center;white-space:nowrap;}" & _
+            "#MyDatasheet .de-popover-root{position:absolute;inset:0;z-index:100;pointer-events:none;overflow:visible;}" & _
+            "#MyDatasheet .de-menu{position:absolute;width:272px;max-height:350px;overflow:auto;pointer-events:auto;background:var(--themeAddinPanelBackColor);color:var(--themeAddinForeColor);border:1px solid var(--themeAddinBorderColor);box-shadow:0 6px 16px rgba(0,0,0,.3);padding:5px;border-radius:4px;font:12px 'Segoe UI',Arial,sans-serif;box-sizing:border-box;}" & _
+            "#MyDatasheet .de-menu-item{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:3px;padding:7px 9px;cursor:pointer;font:inherit;}" & _
+            "#MyDatasheet .de-menu-item:hover:not(:disabled){background:var(--themeAddinAccentBackColor);color:var(--themeAddinAccentForeColor);}" & _
+            "#MyDatasheet .de-menu-item:disabled{opacity:.38;cursor:default;}" & _
+            "#MyDatasheet .de-menu-separator{height:1px;margin:4px 0;background:var(--themeAddinBorderColor);}" & _
+            "#MyDatasheet .de-filter-input{width:100%;height:25px;box-sizing:border-box;background:var(--themeAddinControlBackColor);border:1px solid var(--themeAddinBorderColor);color:var(--themeAddinForeColor);padding:3px 6px;font:inherit;}" & _
+            "#MyDatasheet .de-filter-label{display:block;padding:5px 3px;}" & _
+            "#MyDatasheet .de-filter-operator{width:100%;height:27px;box-sizing:border-box;background:var(--themeAddinControlBackColor);border:1px solid var(--themeAddinBorderColor);color:var(--themeAddinForeColor);padding:3px 6px;font:inherit;}" & _
+            "#MyDatasheet .de-menu-actions{display:flex;justify-content:flex-end;gap:6px;margin:7px 0 2px;}" & _
+            "#MyDatasheet .de-menu-actions button{background:var(--themeAddinControlBackColor);color:inherit;border:1px solid var(--themeAddinBorderColor);padding:4px 10px;cursor:pointer;}"
+
+        DesignerHostSite.ApplyCss _
+            "#MyDatasheet .de-modal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.48);pointer-events:auto;z-index:110;}" & _
+            "#MyDatasheet .de-modal-panel{display:flex;flex-direction:column;gap:7px;width:min(760px,96%);max-height:95%;min-height:420px;overflow:auto;padding:16px;background:var(--themeAddinPanelBackColor);color:var(--themeAddinForeColor);border:1px solid var(--themeAddinBorderColor);box-shadow:0 12px 38px rgba(0,0,0,.35);font:13px 'Segoe UI',Arial,sans-serif;}" & _
+            "#MyDatasheet .de-modal-title{font-size:16px;font-weight:600;margin-bottom:5px;}" & _
+            "#MyDatasheet .de-settings-label{font-size:12px;color:var(--themeAddinSecondaryForeColor);}" & _
+            "#MyDatasheet .de-settings-field{width:100%;min-height:27px;box-sizing:border-box;background:var(--themeAddinControlBackColor);border:1px solid var(--themeAddinBorderColor);color:var(--themeAddinForeColor);padding:5px;font:inherit;}" & _
+            "#MyDatasheet textarea.de-settings-field{min-height:82px;resize:vertical;}" & _
+            "#MyDatasheet .de-settings-source.de-settings-sql{min-height:220px;}" & _
+            "#MyDatasheet .de-settings-panel{max-width:calc(100% - 16px);box-sizing:border-box;}" & _
+            "#MyDatasheet .de-settings-hint{font-size:11px;line-height:1.4;color:var(--themeAddinSecondaryForeColor);padding:2px 1px 5px;}" & _
+            "#MyDatasheet .de-dialog-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;}" & _
+            "#MyDatasheet .de-dialog-buttons button{background:var(--themeAddinControlBackColor);color:inherit;border:1px solid var(--themeAddinBorderColor);padding:6px 13px;cursor:pointer;}" & _
+            "#MyDatasheet .de-text-display{display:block;position:relative;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}" & _
+            "#MyDatasheet .de-zoom-button{display:none;position:absolute;right:0;top:0;height:100%;min-width:19px;background:var(--themeAddinControlBackColor);border:1px solid var(--themeAddinBorderColor);color:var(--themeAddinForeColor);padding:0 2px;cursor:pointer;}" & _
+            "#MyDatasheet .de-active-cell .de-zoom-button{display:block;}" & _
+            "#MyDatasheet .de-zoom-panel{width:min(700px,95%);}" & _
+            "#MyDatasheet .de-zoom-textarea{box-sizing:border-box;width:100%;min-height:240px;resize:vertical;padding:8px;background:var(--themeAddinControlBackColor);color:var(--themeAddinForeColor);border:1px solid var(--themeAddinBorderColor);font:13px 'Segoe UI',Arial,sans-serif;white-space:pre-wrap;}" & _
+            "#MyDatasheet .de-settings-error{color:#e6a0a0;white-space:pre-wrap;}" & _
+            "#DataExplorerZoomOut,#DataExplorerZoomIn{font-size:initial!important;line-height:1!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:0!important;}" & _
+            "#DataExplorerZoomOut svg,#DataExplorerZoomIn svg{width:20px;height:20px;display:block;margin:auto;flex:none;}" & _
+            "#DataExplorerSettings{font-size:17px!important;font-family:'Segoe UI Symbol','Segoe UI',sans-serif!important;}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator,#MyDatasheet .de-v2.de-light.tabulator .tabulator-tableholder,#MyDatasheet .de-v2.de-light.tabulator .tabulator-table{background:#fff!important;color:var(--themeAddinForeColor)}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row,#MyDatasheet .de-v2.de-light.tabulator .tabulator-row.tabulator-row-odd{background:#fff!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row.tabulator-row-even{background:#f7f8fa!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-header .tabulator-col{background:#edf0f4!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row .tabulator-cell.de-selector{background:#eef0f3!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row.de-active-row .tabulator-cell.de-selector{background:var(--themeAddinAccentBackColor)!important;color:var(--themeAddinAccentForeColor)!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row.de-range-row .tabulator-cell{background:var(--themeAddinAccentBackColor)!important;color:var(--themeAddinAccentForeColor)!important}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row .tabulator-cell.de-selected-column{background:color-mix(in srgb,var(--themeAddinAccentBackColor) 25%,white)!important}" & _
+            "#MyDatasheet .de-v2 .de-zoom-button{display:none}" & _
+            "#MyDatasheet .de-v2 .tabulator-cell.de-active-cell .de-zoom-button,#MyDatasheet .de-v2 .tabulator-cell:hover .de-zoom-button,#MyDatasheet .de-v2 .tabulator-cell:focus-within .de-zoom-button{display:block}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-row.de-new-record .tabulator-cell{background:var(--themeAddinControlBackColor)!important;color:var(--themeAddinForeColor)!important;}" & _
+            "#MyDatasheet .de-v2.de-light.tabulator .tabulator-row.de-new-record .tabulator-cell{background:#fff!important;}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-tableholder .tabulator-table{padding-bottom:34px;box-sizing:border-box;}" & _
+            "#MyDatasheet .de-v2 .de-editor-wrap{display:flex;align-items:stretch;box-sizing:border-box;width:100%;height:100%;min-width:0}" & _
+            "#MyDatasheet .de-v2 .de-editor-wrap .de-editor{flex:1 1 auto;min-width:0;width:1px;height:100%}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-cell.tabulator-editing:has(.de-editor-ellipsis){position:relative}" & _
+            "#MyDatasheet .de-v2 .tabulator-cell .de-zoom-button{box-sizing:border-box;position:absolute;right:0;top:0;bottom:0;height:100%;width:19px;min-width:19px;padding:0 2px;border:1px solid var(--themeAddinBorderColor);background:var(--themeAddinControlBackColor);color:var(--themeAddinForeColor);cursor:pointer;font:inherit;line-height:normal;z-index:2}" & _
+            "#MyDatasheet .de-v2.tabulator .tabulator-cell.tabulator-editing .de-editor-ellipsis{display:block}"
+
+        DesignerHostSite.ApplyCss _
+            "#DataExplorerSettingsPanel{display:none;position:absolute;inset:0;z-index:200;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.52);font:13px 'Segoe UI',Arial,sans-serif;color:var(--themeAddinForeColor,#fff);}" & _
+            "#DESettingsDialog{width:min(785px,100%);max-height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:var(--themeAddinPanelBackColor,#252f42);border:1px solid var(--themeAddinBorderColor,#53647f);box-shadow:0 16px 44px rgba(0,0,0,.42);border-radius:6px;}" & _
+            "#DESettingsHeader{padding:18px 22px 14px;border-bottom:1px solid var(--themeAddinBorderColor,#53647f);flex-shrink:0;}" & _
+            "#DESettingsTitle{font-size:17px;font-weight:600;line-height:1.3;}" & _
+            "#DESettingsSubtitle{font-size:12px;line-height:1.5;margin-top:5px;color:var(--themeAddinSecondaryForeColor,#aab8cc);}" & _
+            "#DESettingsBody{display:flex;flex-direction:column;gap:21px;overflow-y:auto;min-height:0;flex:1 1 auto;padding:19px 22px 22px;}" & _
+            "#DESettingsError{display:none;padding:11px 13px;border:1px solid #bd6666;border-radius:4px;background:rgba(160,44,44,.14);color:var(--themeAddinForeColor,#fff);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;}" & _
+            "#DESettingsError{display:none;padding:11px 13px;border:1px solid #bd6666;border-radius:4px;background:rgba(160,44,44,.14);color:var(--themeAddinForeColor,#fff);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;}" & _
+            "#DESettingsConnectionGroup,#DESettingsSourceGroup,#DESettingsBaseGroup,#DESettingsTimeoutGroup{display:flex;flex-direction:column;gap:6px;min-width:0;}" & _
+            "#DESettingsBaseTimeoutRow{display:flex;align-items:flex-start;gap:18px;width:100%;min-width:0;}" & _
+            "#DESettingsBaseTimeoutRow #DESettingsBaseGroup{flex:1 1 auto;}" & _
+            "#DESettingsBaseTimeoutRow #DESettingsTimeoutGroup{flex:0 0 170px;}" & _
+            "#DESettingsBody select{display:block;width:100%;box-sizing:border-box;border-radius:3px;border:1px solid var(--themeAddinBorderColor,#53647f);background:var(--themeAddinControlBackColor,#192335);color:var(--themeAddinForeColor,#fff);padding:8px 10px;font:13px 'Segoe UI',Arial,sans-serif;}" & _
+            "#DESettingsBody label{font-size:12px;font-weight:600;color:var(--themeAddinForeColor,#fff);}" & _
+            "#DESettingsBody textarea,#DESettingsBody input{display:block;width:100%;box-sizing:border-box;border-radius:3px;border:1px solid var(--themeAddinBorderColor,#53647f);background:var(--themeAddinControlBackColor,#192335);color:var(--themeAddinForeColor,#fff);padding:9px 10px;font:13px 'Consolas','Segoe UI',monospace;line-height:1.45;outline-offset:1px;}" & _
+            "#DESettingsBody textarea:focus,#DESettingsBody input:focus,#DESettingsBody select:focus{outline:2px solid var(--themeAddinAccentBackColor,#568bd1);border-color:var(--themeAddinAccentBackColor,#568bd1);}" & _
+            "#DEConnection{min-height:84px;resize:vertical;}" & _
+            "#DESource{min-height:150px;resize:vertical;}" & _
+            "#DEBaseTable{min-height:34px;}" & _
+            "#DESettingsBody .de-settings-inline-note{font-size:11px;color:var(--themeAddinSecondaryForeColor,#aab8cc);font-weight:400;margin-left:5px;}" & _
+            "#DESettingsFooter{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:13px 22px;border-top:1px solid var(--themeAddinBorderColor,#53647f);flex-shrink:0;}" & _
+            "#DESettingsFooter button{min-height:32px;padding:6px 16px;border-radius:3px;border:1px solid var(--themeAddinBorderColor,#53647f);background:var(--themeAddinControlBackColor,#192335);color:var(--themeAddinForeColor,#fff);font:13px 'Segoe UI',Arial,sans-serif;cursor:pointer;}" & _
+            "#DESettingsFooter #DESave{background:var(--themeAddinAccentBackColor,#356cac);color:var(--themeAddinAccentForeColor,#fff);border-color:var(--themeAddinAccentBackColor,#356cac);font-weight:600;}" & _
+            "#DESettingsFooter button:hover:not(:disabled){filter:brightness(1.12);}" & _
+            "#DESettingsFooter button:disabled{opacity:.8;cursor:wait;}" & _
+            "#DESave .de-settings-spinner{display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:8px;box-sizing:border-box;border:2px solid rgba(255,255,255,.35);border-top-color:currentColor;border-radius:50%;animation:de-hypergrid-spin .7s linear infinite;}" & _
+            "#DataExplorerControls>button{min-height:28px;padding:3px 8px;cursor:pointer;}" & _
+            "@keyframes de-zoom-hold-tick{from{opacity:1}to{opacity:1}}" & _
+            "#DataExplorerZoomOut.de-zoom-holding,#DataExplorerZoomIn.de-zoom-holding{animation:de-zoom-hold-tick 160ms linear 500ms infinite;}"
+
+        Dim header As HtmlElement
+        Dim controls As HtmlElement
+        With DesignerHostSite.RootDomElement
+            With .Properties.style
+                .display = "flex"
+                .flexDirection = "column"
+                .width = "100%"
+                .height = "100%"
+                .minHeight = "0"
+                .minWidth = "0"
+                .overflow = "hidden"
+                .position = "relative"
+            End With
+            Set header = .ChildDomElements.Add("DataExplorerHeader", "div")
+            With header.ChildDomElements.Add("DataExplorerHeading", "div")
+                .Properties.innerText = "Data Explorer"
+            End With
+            Set controls = header.ChildDomElements.Add("DataExplorerControls", "div")
+            Set mZoomOutButton = controls.ChildDomElements.Add("DataExplorerZoomOut", "button")
+            With mZoomOutButton
+                .Properties.type = "button"
+                .Properties.title = "Zoom out"
+                ' Same magnifying-glass icon geometry as ICO Designer v38.
+                .Properties.innerHTML = "<svg viewBox=""0 0 24 24"" width=""20"" height=""20"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round""><circle cx=""10.5"" cy=""10.5"" r=""6.5""/><path d=""M15.3 15.3L21.5 21.5M7.5 10.5H13.5""/></svg>"
+            End With
+            Set mZoomInButton = controls.ChildDomElements.Add("DataExplorerZoomIn", "button")
+            With mZoomInButton
+                .Properties.type = "button"
+                .Properties.title = "Zoom in"
+                .Properties.innerHTML = "<svg viewBox=""0 0 24 24"" width=""20"" height=""20"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round""><circle cx=""10.5"" cy=""10.5"" r=""6.5""/><path d=""M15.3 15.3L21.5 21.5M7.5 10.5H13.5M10.5 7.5V13.5""/></svg>"
+            End With
+            With controls.ChildDomElements.Add("DataExplorerSettings", "button")
+                .Properties.type = "button"
+                .Properties.title = "Database connection settings"
+                ' .Properties.innerHTML = "<svg viewBox=""0 0 24 24"" width=""16"" height=""16"" fill=""none"" stroke=""currentColor"" stroke-width=""1.7""><path d=""M10 2h4l.7 2.5 2 1.2 2.5-.6 2 3.5-1.8 1.8v2.3l1.8 1.8-2 3.5-2.5-.6-2 1.2L14 21h-4l-.7-2.4-2-1.2-2.5.6-2-3.5 1.8-1.8v-2.3L2.8 8.6l2-3.5 2.5.6 2-1.2z""/><circle cx=""12"" cy=""11.5"" r=""3""/></svg>"
+                .Properties.innerText = "⚙"
+            End With
+            Dim toolsWrap As HtmlElement
+            Set toolsWrap = controls.ChildDomElements.Add("DataExplorerToolsWrap", "div")
+            With toolsWrap.ChildDomElements.Add("DataExplorerTools", "button")
+                .Properties.type = "button"
+                .Properties.innerText = "Tools ▾"
+                .Properties.title = "Datasheet tools"
+                .AddEventListener("click", AddressOf OnToolsClick)
+            End With
+            Set mToolsMenu = toolsWrap.ChildDomElements.Add("DataExplorerToolsMenu", "div")
+            With mToolsMenu
+                Set mMenuNulls = .ChildDomElements.Add("DataExplorerMenuNulls", "button")
+                mMenuNulls.AddEventListener("click", AddressOf OnToggleNullsClick)
+                Set mMenuLines = .ChildDomElements.Add("DataExplorerMenuLines", "button")
+                mMenuLines.AddEventListener("click", AddressOf OnToggleLinesClick)
+                Set mMenuStripes = .ChildDomElements.Add("DataExplorerMenuStripes", "button")
+                mMenuStripes.AddEventListener("click", AddressOf OnToggleStripesClick)
+                With .ChildDomElements.Add("DEToolsDividerView", "div")
+                    .Properties.className = "de-tools-divider"
+                End With
+                Set mMenuClearAllView = .ChildDomElements.Add("DEToolsClearAllView", "button")
+                With mMenuClearAllView
+                    .Properties.innerText = "Clear All Sorting and Filtering"
+                    .AddEventListener("click", AddressOf OnClearAllSortingFilteringClick)
+                End With
+                With .ChildDomElements.Add("DEToolsDivider1", "div")
+                    .Properties.className = "de-tools-divider"
+                End With
+                With .ChildDomElements.Add("DEToolsJsonAll", "button")
+                    .Properties.innerText = "Copy as JSON (All Records)"
+                    .AddEventListener("click", AddressOf OnCopyJsonAllClick)
+                End With
+                With .ChildDomElements.Add("DEToolsJsonSelected", "button")
+                    .Properties.innerText = "Copy as JSON (Selected Records)"
+                    .AddEventListener("click", AddressOf OnCopyJsonClick)
+                End With
+                With .ChildDomElements.Add("DEToolsCsvAll", "button")
+                    .Properties.innerText = "Copy as CSV (All Records)"
+                    .AddEventListener("click", AddressOf OnCopyCsvAllClick)
+                End With
+                With .ChildDomElements.Add("DEToolsCsvSelected", "button")
+                    .Properties.innerText = "Copy as CSV (Selected Records)"
+                    .AddEventListener("click", AddressOf OnCopyCsvClick)
+                End With
+                With .ChildDomElements.Add("DEToolsTsvAll", "button")
+                    .Properties.innerText = "Copy as TSV (All Records)"
+                    .AddEventListener("click", AddressOf OnCopyTsvAllClick)
+                End With
+                With .ChildDomElements.Add("DEToolsTsvSelected", "button")
+                    .Properties.innerText = "Copy as TSV (Selected Records)"
+                    .AddEventListener("click", AddressOf OnCopyTsvClick)
+                End With
+                With .ChildDomElements.Add("DEToolsDivider2", "div")
+                    .Properties.className = "de-tools-divider"
+                End With
+                With .ChildDomElements.Add("DEToolsFit", "button")
+                    .Properties.innerText = "Auto-fit Column Widths"
+                    .AddEventListener("click", AddressOf OnAutoFitClick)
+                End With
+                With .ChildDomElements.Add("DEToolsReset", "button")
+                    .Properties.innerText = "Reset Column Widths"
+                    .AddEventListener("click", AddressOf OnResetWidthsClick)
+                End With
+            End With
+            DataExplorerUpdateMenuLabels
+            ' Right-click column menu with sorting and filtering commands.
+            ' Attach to the header so it overlays the grid below the toolbar.
+            Set mColumnMenu = header.ChildDomElements.Add("DataExplorerColumnMenu", "div")
+            With mColumnMenu
+                Set mColumnSortAscendingButton = .ChildDomElements.Add("DEColumnSortAsc", "button")
+                With mColumnSortAscendingButton
+                    .Properties.innerText = "Sort Ascending"
+                    .AddEventListener("click", AddressOf OnColumnSortAscending)
+                End With
+                Set mColumnSortDescendingButton = .ChildDomElements.Add("DEColumnSortDesc", "button")
+                With mColumnSortDescendingButton
+                    .Properties.innerText = "Sort Descending"
+                    .AddEventListener("click", AddressOf OnColumnSortDescending)
+                End With
+                Set mColumnClearSortButton = .ChildDomElements.Add("DEColumnClearSort", "button")
+                With mColumnClearSortButton
+                    .Properties.innerText = "Clear Sort"
+                    .AddEventListener("click", AddressOf OnColumnClearSort)
+                End With
+                With .ChildDomElements.Add("DEColumnMenuDivider", "div")
+                    .Properties.className = "de-tools-divider"
+                End With
+                With .ChildDomElements.Add("DEColumnFilter", "button")
+                    .Properties.innerText = "Filter..."
+                    .AddEventListener("click", AddressOf OnColumnOpenFilter)
+                End With
+                Set mColumnClearFilterButton = .ChildDomElements.Add("DEColumnClearFilter", "button")
+                With mColumnClearFilterButton
+                    .Properties.innerText = "Clear Filter"
+                    .AddEventListener("click", AddressOf OnColumnClearFilter)
+                End With
+                Set mFilterPanel = .ChildDomElements.Add("DEColumnFilterPanel", "div")
+                mFilterPanel.Properties.className = "de-filter-panel"
+                With mFilterPanel.ChildDomElements.Add("DEFilterOperatorLabel", "label")
+                    .Properties.innerText = "Condition"
+                End With
+                Set mFilterOperator = mFilterPanel.ChildDomElements.Add("DEFilterOperator", "select")
+                mFilterOperator.AddEventListener("change", AddressOf OnColumnFilterOperatorChanged)
+                Set mFilterValueLabel = mFilterPanel.ChildDomElements.Add("DEFilterValueLabel", "label")
+                mFilterValueLabel.Properties.innerText = "Value"
+                Set mFilterValue = mFilterPanel.ChildDomElements.Add("DEFilterValue", "input")
+                mFilterValue.Properties.type = "text"
+                mFilterValue.AddEventListener("keydown", AddressOf OnColumnFilterValueKeyDown)
+                With mFilterPanel.ChildDomElements.Add("DEFilterActions", "div")
+                    .Properties.className = "de-filter-actions"
+                    With .ChildDomElements.Add("DEFilterApply", "button")
+                        .Properties.innerText = "Apply"
+                        .AddEventListener("click", AddressOf OnColumnApplyFilter)
+                    End With
+                    With .ChildDomElements.Add("DEFilterCancel", "button")
+                        .Properties.innerText = "Cancel"
+                        .AddEventListener("click", AddressOf OnColumnCancelFilter)
+                    End With
+                End With
+            End With
+            ' Header sits above the root dismiss surface. Its own transparent layer
+            ' catches outside clicks on the toolbar while leaving open menus above it.
+            Set mHeaderMenuDismiss = header.ChildDomElements.Add("DataExplorerHeaderMenuDismiss", "div")
+            mHeaderMenuDismiss.AddEventListener("click", AddressOf OnToolsDismissClick)
+            With controls.ChildDomElements.Add("DataExplorerRefresh", "button")
+                .Properties.innerText = "Refresh"
+                .Properties.title = "Reload records from the database"
+            End With
+            ' Read-only: edit, delete, and write events are not registered.
+            controls.ChildDomElements.Item("DataExplorerRefresh").AddEventListener("click", AddressOf OnRefreshClick)
+            controls.ChildDomElements.Item("DataExplorerSettings").AddEventListener("click", AddressOf OnSettingsClick)
+            controls.ChildDomElements.Item("DataExplorerZoomIn").AddEventListener("click", AddressOf OnZoomInClick)
+            controls.ChildDomElements.Item("DataExplorerZoomOut").AddEventListener("click", AddressOf OnZoomOutClick)
+            ' CSS animation events provide native hold-to-repeat timing, with no
+            ' JavaScript timer or changes to Hypergrid's implementation.
+            With mZoomInButton
+                .AddEventListener("pointerdown", AddressOf OnZoomInPointerDown)
+                .AddEventListener("pointerup", AddressOf OnZoomPointerUp)
+                .AddEventListener("pointerleave", AddressOf OnZoomPointerCancel)
+                .AddEventListener("pointercancel", AddressOf OnZoomPointerCancel)
+                .AddEventListener("animationstart", AddressOf OnZoomInRepeat)
+                .AddEventListener("animationiteration", AddressOf OnZoomInRepeat)
+            End With
+            With mZoomOutButton
+                .AddEventListener("pointerdown", AddressOf OnZoomOutPointerDown)
+                .AddEventListener("pointerup", AddressOf OnZoomPointerUp)
+                .AddEventListener("pointerleave", AddressOf OnZoomPointerCancel)
+                .AddEventListener("pointercancel", AddressOf OnZoomPointerCancel)
+                .AddEventListener("animationstart", AddressOf OnZoomOutRepeat)
+                .AddEventListener("animationiteration", AddressOf OnZoomOutRepeat)
+            End With
+            Set mSettingsPanel = .ChildDomElements.Add("DataExplorerSettingsPanel", "div")
+            mSettingsPanel.Properties.style.display = "none"
+            Dim settingsDialog As HtmlElement = mSettingsPanel.ChildDomElements.Add("DESettingsDialog", "div")
+            Dim settingsHeader As HtmlElement = settingsDialog.ChildDomElements.Add("DESettingsHeader", "div")
+            With settingsHeader.ChildDomElements.Add("DESettingsTitle", "div")
+                .Properties.innerText = "Connection Settings"
+            End With
+            Dim settingsBody As HtmlElement = settingsDialog.ChildDomElements.Add("DESettingsBody", "div")
+            Set mSettingsError = settingsBody.ChildDomElements.Add("DESettingsError", "div")
+            mSettingsError.Properties.style.display = "none"
+            Dim connectionGroup As HtmlElement = settingsBody.ChildDomElements.Add("DESettingsConnectionGroup", "div")
+            Set mConnectionTemplate = connectionGroup.ChildDomElements.Add("DEConnectionTemplate", "select")
+            mConnectionTemplate.Properties.innerHTML = _
+                "<option value=""choose"">Choose a template</option>" & _
+                "<option value=""jet"">Microsoft Access - Jet OLE DB (.mdb, 32-bit only)</option>" & _
+                "<option value=""ace"">Microsoft Access - ACE OLE DB (.mdb / .accdb)</option>" & _
+                "<option value=""sqlite"">SQLite3 - ODBC</option>" & _
+                "<option value=""sqlole"">SQL Server - OLE DB Driver 19</option>" & _
+                "<option value=""sqlodbc"">SQL Server - ODBC Driver 18</option>" & _
+                "<option value=""mysql"">MySQL - ODBC Unicode</option>" & _
+                "<option value=""mariadb"">MariaDB - ODBC</option>" & _
+                "<option value=""postgres"">PostgreSQL - ODBC Unicode</option>" & _
+                "<option value=""odbcdsn"">Other database - ODBC DSN</option>"
+            mConnectionTemplate.AddEventListener("change", AddressOf OnConnectionTemplateChanged)
+            With connectionGroup.ChildDomElements.Add("DEConnectionLabel", "label")
+                .Properties.innerText = "ADO connection string"
+            End With
+            Set mConnectionInput = connectionGroup.ChildDomElements.Add("DEConnection", "textarea")
+            mConnectionInput.AddEventListener("keydown", AddressOf OnConnectionInputKeyDown)
+            Dim sourceGroup As HtmlElement = settingsBody.ChildDomElements.Add("DESettingsSourceGroup", "div")
+            With sourceGroup.ChildDomElements.Add("DESourceLabel", "label")
+                .Properties.innerHTML = "Data Source <span class=""de-settings-inline-note"">(table, saved query or SQL statement)</span>"
+            End With
+            Set mSourceInput = sourceGroup.ChildDomElements.Add("DESource", "textarea")
+            mSourceInput.AddEventListener("keydown", AddressOf OnSourceInputKeyDown)
+            Dim baseTimeoutRow As HtmlElement = settingsBody.ChildDomElements.Add("DESettingsBaseTimeoutRow", "div")
+            Dim baseGroup As HtmlElement = baseTimeoutRow.ChildDomElements.Add("DESettingsBaseGroup", "div")
+            With baseGroup.ChildDomElements.Add("DEBaseLabel", "label")
+                .Properties.innerHTML = "Base Table <span class=""de-settings-inline-note"">(optional; SQL Server paging table with primary key)</span>"
+            End With
+            Set mBaseTableInput = baseGroup.ChildDomElements.Add("DEBaseTable", "input")
+            mBaseTableInput.AddEventListener("keydown", AddressOf OnBaseTableInputKeyDown)
+            Dim timeoutGroup As HtmlElement = baseTimeoutRow.ChildDomElements.Add("DESettingsTimeoutGroup", "div")
+            With timeoutGroup.ChildDomElements.Add("DETimeoutLabel", "label")
+                .Properties.innerText = "Timeout (seconds)"
+            End With
+            Set mTimeoutInput = timeoutGroup.ChildDomElements.Add("DETimeout", "input")
+            mTimeoutInput.AddEventListener("keydown", AddressOf OnTimeoutInputKeyDown)
+            mTimeoutInput.Properties.type = "number"
+            mTimeoutInput.Properties.min = "1"
+            mTimeoutInput.Properties.max = "3600"
+            mTimeoutInput.Properties.step = "1"
+            mTimeoutInput.Properties.value = "60"
+            Dim settingsFooter As HtmlElement = settingsDialog.ChildDomElements.Add("DESettingsFooter", "div")
+            With settingsFooter.ChildDomElements.Add("DECancel", "button")
+                .Properties.innerText = "Cancel"
+                .AddEventListener("click", AddressOf OnCancelSettingsClick)
+            End With
+            Set mSettingsApplyButton = settingsFooter.ChildDomElements.Add("DESave", "button")
+            With mSettingsApplyButton
+                .Properties.innerText = "Apply settings"
+                .AddEventListener("click", AddressOf OnApplySettingsClick)
+            End With
+
+            Set mMenuDismiss = .ChildDomElements.Add("DataExplorerMenuDismiss", "div")
+            mMenuDismiss.AddEventListener("click", AddressOf OnToolsDismissClick)
+
+            ' Hypergrid events and Ready belong to the root designer host.
+            ' Preserve exactly the integration pattern supplied with the test.
+            Set mHypergridElement = .ChildDomElements.Add("MyDatasheet", "datasheet")
+            .AddEventListener("onGetInfo", AddressOf OnGetInfo)
+            .AddEventListener("onGetRows", AddressOf OnGetRows)
+            .AddEventListener("onRightClickColumnHeader", AddressOf OnRightClickColumnHeader)
+            .AddEventListener("onChangedColumnWidths", AddressOf OnChangedColumnWidths)
+            ' Show the native twinBASIC-owned overlay before explicitly loading data.
+            Set mLoadingOverlay = .ChildDomElements.Add("DataExplorerLoading", "div")
+            mLoadingOverlay.Properties.innerHTML = "<div class=""de-hypergrid-spinner""></div><div>Loading...</div>"
+            .Properties.Ready()
+            ' Ready constructs the controller. The latest JS API does not fetch
+            ' onGetInfo/onGetRows until loadData is called explicitly.
+
+        End With
+        mDomReady = True
+        DataExplorerLoadHypergrid
+        Return
+    FileChangeError:
+        ' An unsuccessful external rebind must not release the previous cursor.
+        ' Report the error without presenting a half-open replacement.
+        Dim loadError As String = Err.Description
+        On Error Resume Next
+        Addin.Host.DebugConsole.PrintText("Data Explorer: cannot load document data: " & loadError)
+        mSourceError = loadError
+        DataExplorerShowLoading False
+        If mDomReady Then DataExplorerOpenConnectionSettings loadError
+    End Sub
+
+    ' The Hypergrid controller is exposed directly through the same root
+    ' HtmlElement.Properties interface used for Ready().  Do not retrieve
+    ' controller.Value or use CallByName on a supposed COM controller object.
+    ' Keep each method explicit so the host's dynamic property bridge can
+    ' invoke it with the correct number and type of arguments.
+    Private Function DataExplorerGridAction(ByVal operation As String, _
+            Optional ByVal argument As Variant, Optional ByVal secondArgument As Variant) As Variant
+        If mHypergridElement Is Nothing Then Err.Raise vbObjectError + 612, , "Grid is not ready"
+        With DesignerHostSite.RootDomElement
+            Select Case operation
+                Case "refresh"
+                    mColumnGlyphsApplied = False
+                    .Properties.controller.refresh()
+                Case "loadData"
+                    .Properties.controller.loadData()
+                Case "getColumnWidths"
+                    Return CStr(.Properties.controller.getColumnWidths())
+                Case "setColumnWidths"
+                    .Properties.controller.setColumnWidths(CStr(argument))
+                Case "showNulls"
+                    .Properties.controller.showNulls(CBool(argument))
+                Case "showAlternateRowColors"
+                    .Properties.controller.showAlternateRowColors(CBool(argument))
+                Case "showGridLines"
+                    .Properties.controller.showGridLines(CBool(argument))
+                Case "getSelectedRows"
+                    Return CStr(.Properties.controller.getSelectedRows())
+                Case "autoFitColumnWidths"
+                    .Properties.controller.autoFitColumnWidths()
+                Case "resetColumnWidths"
+                    .Properties.controller.resetColumnWidths()
+                Case "setTimeout"
+                    .Properties.controller.setTimeout(CLng(argument))
+                Case "setZoom"
+                    .Properties.controller.setZoom(CLng(argument))
+                Case "flashMessage"
+                    .Properties.controller.flashMessage(CStr(argument), CLng(secondArgument))
+                Case "setColumnIsFiltered"
+                    .Properties.controller.setColumnIsFiltered(CLng(argument), CBool(secondArgument))
+                Case "setColumnIsSorted"
+                    .Properties.controller.setColumnIsSorted(CLng(argument), CBool(secondArgument))
+                Case Else
+                    Err.Raise vbObjectError + 613, , "Unsupported grid action: " & operation
+            End Select
+        End With
+    End Function
+
+    ' The controller glyphs are presentation state; .tbdata sort/filters remain
+    ' authoritative. Reapply to every zero-based column after load or a view change.
+    Private Sub DataExplorerSyncColumnGlyphs()
+        If mHypergridElement Is Nothing Or rs Is Nothing Then Return
+        On Error GoTo GlyphError
+        If rs.State <> adStateOpen Then Return
+        Dim sortedField As String = ""
+        If DataExplorerDictionaryKeyCount(mViewSort) > 0 Then
+            sortedField = CStr(mViewSort.Item("field"))
+        End If
+        Dim columnIndex As Long
+        For columnIndex = 0 To rs.Fields.Count - 1
+            Dim fieldName As String = rs.Fields.Item(columnIndex).Name
+            Dim isSorted As Boolean = (Len(sortedField) > 0 And _
+                StrComp(fieldName, sortedField, vbTextCompare) = 0)
+            Dim isFiltered As Boolean = DataExplorerDictionaryHasKey(mViewFilters, fieldName)
+            DataExplorerGridAction "setColumnIsSorted", columnIndex, isSorted
+            DataExplorerGridAction "setColumnIsFiltered", columnIndex, isFiltered
+        Next
+        mColumnGlyphsApplied = True
+        Return
+    GlyphError:
+        mColumnGlyphsApplied = False
+        Addin.Host.DebugConsole.PrintText "Data Explorer: column glyph update failed: " & Err.Description
+    End Sub
+
+    ' The Tools dropdown is entirely authored and controlled by twinBASIC.
+    ' An invisible designer-local dismiss surface closes it on outside clicks.
+    Private Sub DataExplorerUpdateMenuLabels()
+        ' Fixed-width check column prevents captions shifting on toggle.
+        If Not mMenuNulls Is Nothing Then mMenuNulls.Properties.innerHTML = _
+            "<span class=""de-tools-check"">" & IIf(mShowNulls, "&#10003;", "&nbsp;") & "</span><span>Show Nulls</span>"
+        If Not mMenuLines Is Nothing Then mMenuLines.Properties.innerHTML = _
+            "<span class=""de-tools-check"">" & IIf(mShowGridLines, "&#10003;", "&nbsp;") & "</span><span>Show Gridlines</span>"
+        If Not mMenuStripes Is Nothing Then mMenuStripes.Properties.innerHTML = _
+            "<span class=""de-tools-check"">" & IIf(mShowAlternateRows, "&#10003;", "&nbsp;") & "</span><span>Alternate Row Colours</span>"
+        If Not mMenuClearAllView Is Nothing Then
+            mMenuClearAllView.Properties.disabled = (rs Is Nothing Or _
+                (DataExplorerDictionaryKeyCount(mViewSort) = 0 And _
+                 DataExplorerDictionaryKeyCount(mViewFilters) = 0))
+        End If
+    End Sub
+
+    Private Sub DataExplorerCloseTools()
+        If Not mToolsMenu Is Nothing Then mToolsMenu.Properties.style.display = "none"
+        If Not mColumnMenu Is Nothing Then mColumnMenu.Properties.style.display = "none"
+        If Not mMenuDismiss Is Nothing Then mMenuDismiss.Properties.style.display = "none"
+        If Not mHeaderMenuDismiss Is Nothing Then mHeaderMenuDismiss.Properties.style.display = "none"
+    End Sub
+
+    Private Sub OnRightClickColumnHeader(ByVal e As HtmlEventProperties)
+        If mColumnMenu Is Nothing Then Return
+        Dim columnIndex As Long = CLng(e.columnIndex)
+        If columnIndex < 0 Then Return
+        DataExplorerCloseTools
+        mContextColumnIndex = columnIndex
+        mColumnMenuCursorY = CLng(e.clientY)
+        If rs Is Nothing Then Return
+        If columnIndex >= rs.Fields.Count Then Return
+        mFilterPanel.Properties.style.display = "none"
+        ' Clear Sort is only available for the column that owns the active sort.
+        Dim sortApplies As Boolean = False
+        If Not mViewSort Is Nothing Then
+            If DataExplorerDictionaryKeyCount(mViewSort) > 0 Then
+                On Error Resume Next
+                sortApplies = (StrComp(CStr(mViewSort.Item("field")), _
+                    rs.Fields.Item(columnIndex).Name, vbTextCompare) = 0)
+                Err.Clear
+                On Error GoTo 0
+            End If
+        End If
+        mColumnClearSortButton.Properties.disabled = Not sortApplies
+        ' Tick only the active sort direction for this specific column.
+        Dim sortDirection As String = ""
+        If sortApplies Then
+            On Error Resume Next
+            sortDirection = UCase$(CStr(mViewSort.Item("direction")))
+            Err.Clear
+            On Error GoTo 0
+        End If
+        mColumnSortAscendingButton.Properties.innerHTML = _
+            "<span class=""de-tools-check"">" & IIf(sortDirection = "ASC", "&#10003;", "&nbsp;") & "</span><span>Sort Ascending</span>"
+        mColumnSortDescendingButton.Properties.innerHTML = _
+            "<span class=""de-tools-check"">" & IIf(sortDirection = "DESC", "&#10003;", "&nbsp;") & "</span><span>Sort Descending</span>"
+        ' Only enable Clear Filter for a column with an active filter.
+        Dim filterApplies As Boolean = False
+        If Not mViewFilters Is Nothing Then
+            filterApplies = DataExplorerDictionaryHasKey(mViewFilters, rs.Fields.Item(columnIndex).Name)
+        End If
+        mColumnClearFilterButton.Properties.disabled = Not filterApplies
+        ' clientX/clientY are viewport coordinates; the menu uses position:fixed.
+        ' Keep it within the visible viewport when clicking near an edge.
+        mColumnMenu.Properties.style.left = "max(4px, min(" & CStr(CLng(e.clientX)) & "px, calc(100vw - 224px)))"
+        mColumnMenu.Properties.style.top = "max(4px, min(" & CStr(CLng(e.clientY)) & "px, calc(100vh - 240px)))"
+        mMenuDismiss.Properties.style.display = "block"
+        mHeaderMenuDismiss.Properties.style.display = "block"
+        mColumnMenu.Properties.style.display = "block"
+    End Sub
+
+    ' The native menu uses the same view transaction as the original JS proof
+    ' of concept. Existing filters survive sorting, and vice versa.
+    Private Function DataExplorerContextField() As String
+        If rs Is Nothing Or mContextColumnIndex < 0 Then Err.Raise vbObjectError + 620, , "No selected column"
+        If mContextColumnIndex >= rs.Fields.Count Then Err.Raise vbObjectError + 621, , "Column is no longer available"
+        Return rs.Fields.Item(mContextColumnIndex).Name
+    End Function
+
+    Private Function DataExplorerCopyViewFilters() As Dictionary
+        Dim result As Dictionary = New Dictionary
+        If Not mViewFilters Is Nothing Then
+            Set result = JsonConverter.ParseJson(JsonConverter.ConvertToJson(mViewFilters))
+        End If
+        Return result
+    End Function
+
+    ' _Dictionary has no Remove member. Rebuild the filter map without the
+    ' selected field, preserving every other active filter.
+    Private Function DataExplorerCopyViewFiltersExcept(ByVal omittedField As String) As Dictionary
+        Dim result As Dictionary = New Dictionary
+        If mViewFilters Is Nothing Then Return result
+        Dim key As Variant
+        For Each key In mViewFilters.Keys
+            If StrComp(CStr(key), omittedField, vbTextCompare) <> 0 Then
+                result.Item(CStr(key)) = mViewFilters.Item(key)
+            End If
+        Next
+        Return result
+    End Function
+
+    Private Function DataExplorerCopyViewSort() As Dictionary
+        Dim result As Dictionary = New Dictionary
+        If Not mViewSort Is Nothing Then
+            Set result = JsonConverter.ParseJson(JsonConverter.ConvertToJson(mViewSort))
+        End If
+        Return result
+    End Function
+
+    Private Sub DataExplorerContextApply(ByVal sortSettings As Dictionary, ByVal filterSettings As Dictionary)
+        On Error GoTo ContextError
+        Dim request As Dictionary = New Dictionary
+        request.Item("sort") = sortSettings
+        request.Item("filters") = filterSettings
+        Dim outcome As String = DataExplorerSetView(request)
+        If outcome <> "OK" Then Err.Raise vbObjectError + 622, , outcome
+        DataExplorerSyncColumnGlyphs
+        DataExplorerCloseTools
+        DataExplorerShowLoading True
+        DataExplorerGridAction "refresh"
+        Return
+    ContextError:
+        DataExplorerShowLoading False
+        Addin.Host.ShowMessageBox "Cannot change view: " & Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub OnColumnSortAscending(ByVal e As HtmlEventProperties)
+        DataExplorerContextSort "ASC"
+    End Sub
+
+    Private Sub OnColumnSortDescending(ByVal e As HtmlEventProperties)
+        DataExplorerContextSort "DESC"
+    End Sub
+
+    Private Sub DataExplorerContextSort(ByVal direction As String)
+        On Error GoTo SortError
+        Dim sortSettings As Dictionary = New Dictionary
+        sortSettings.Item("field") = DataExplorerContextField()
+        sortSettings.Item("direction") = direction
+        DataExplorerContextApply sortSettings, DataExplorerCopyViewFilters()
+        Return
+    SortError:
+        Addin.Host.ShowMessageBox Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub OnColumnClearSort(ByVal e As HtmlEventProperties)
+        ' Protect against stale clicks as well as the disabled button state.
+        If mViewSort Is Nothing Then Return
+        If DataExplorerDictionaryKeyCount(mViewSort) = 0 Then Return
+        If StrComp(CStr(mViewSort.Item("field")), DataExplorerContextField(), vbTextCompare) <> 0 Then Return
+        Dim emptySort As Dictionary = New Dictionary
+        DataExplorerContextApply emptySort, DataExplorerCopyViewFilters()
+    End Sub
+
+    Private Sub OnColumnClearFilter(ByVal e As HtmlEventProperties)
+        On Error GoTo FilterError
+        Dim fieldName As String = DataExplorerContextField()
+        ' Ignore stale clicks when this column has no filter.
+        If Not DataExplorerDictionaryHasKey(mViewFilters, fieldName) Then Return
+        Dim filters As Dictionary = DataExplorerCopyViewFiltersExcept(fieldName)
+        DataExplorerContextApply DataExplorerCopyViewSort(), filters
+        Return
+    FilterError:
+        Addin.Host.ShowMessageBox Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub OnColumnOpenFilter(ByVal e As HtmlEventProperties)
+        On Error GoTo FilterError
+        Dim fieldName As String = DataExplorerContextField()
+        Dim kind As String = GetTabulatorFieldType(rs.Fields.Item(fieldName).Type)
+        Dim optionsHtml As String = ""
+        If kind = "string" Or kind = "text" Then
+            optionsHtml = "<option value=""contains"">Contains</option><option value=""startsWith"">Starts with</option><option value=""endsWith"">Ends with</option>"
+        End If
+        optionsHtml &= "<option value=""equals"">Equals</option><option value=""notEquals"">Does not equal</option>"
+        If kind = "number" Or kind = "decimal" Or kind = "integer64" Or kind = "datetime" Then
+            optionsHtml &= "<option value=""gt"">Greater than</option><option value=""gte"">Greater than or equal</option><option value=""lt"">Less than</option><option value=""lte"">Less than or equal</option>"
+        End If
+        optionsHtml &= "<option value=""isNull"">Is null</option><option value=""isNotNull"">Is not null</option>"
+        mFilterOperator.Properties.innerHTML = optionsHtml
+        mFilterValue.Properties.value = ""
+        If Not mViewFilters Is Nothing Then
+            If DataExplorerDictionaryHasKey(mViewFilters, fieldName) Then
+                Dim spec As Dictionary = Nothing
+                On Error Resume Next
+                Set spec = mViewFilters.Item(fieldName)
+                Err.Clear
+                On Error GoTo FilterError
+                If Not spec Is Nothing Then
+                    mFilterOperator.Properties.value = CStr(spec.Item("op"))
+                    mFilterValue.Properties.value = CStr(spec.Item("value"))
+                Else
+                    mFilterValue.Properties.value = CStr(mViewFilters.Item(fieldName))
+                End If
+            End If
+        End If
+        OnColumnFilterOperatorChanged e
+        mFilterPanel.Properties.style.display = "block"
+        ' The expanded panel is taller: allow additional space above the cursor.
+        mColumnMenu.Properties.style.top = "max(4px, min(" & CStr(mColumnMenuCursorY) & "px, calc(100vh - 370px)))"
+        ' Focus the visible value input immediately, without another click.
+        ' NULL predicates hide the value box, so keep focus on the operator instead.
+        If CStr(mFilterValue.Properties.style.display) <> "none" Then
+            mFilterValue.Properties.focus()
+        Else
+            mFilterOperator.Properties.focus()
+        End If
+        Return
+    FilterError:
+        Addin.Host.ShowMessageBox Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub OnColumnFilterOperatorChanged(ByVal e As HtmlEventProperties)
+        Dim operation As String = CStr(mFilterOperator.Properties.value)
+        Dim needsValue As Boolean = (operation <> "isNull" And operation <> "isNotNull")
+        mFilterValue.Properties.style.display = IIf(needsValue, "block", "none")
+        mFilterValueLabel.Properties.style.display = IIf(needsValue, "block", "none")
+    End Sub
+
+    Private Sub OnColumnCancelFilter(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+    End Sub
+
+    ' Hypergrid handles Ctrl+A as a grid selection shortcut.  Explicitly select
+    ' the focused settings field so the shortcut works inside this modal too.
+    ' Do not change grid keyboard handling when the settings dialog is closed.
+    Private Function DataExplorerIsSelectAllKey(ByVal e As HtmlEventProperties) As Boolean
+        Return CBool(e.ctrlKey) And LCase$(CStr(e.key)) = "a"
+    End Function
+
+    Private Sub OnConnectionInputKeyDown(ByVal e As HtmlEventProperties)
+        If DataExplorerIsSelectAllKey(e) Then mConnectionInput.Properties.select()
+    End Sub
+
+    Private Sub OnSourceInputKeyDown(ByVal e As HtmlEventProperties)
+        If DataExplorerIsSelectAllKey(e) Then mSourceInput.Properties.select()
+    End Sub
+
+    Private Sub OnBaseTableInputKeyDown(ByVal e As HtmlEventProperties)
+        If DataExplorerIsSelectAllKey(e) Then mBaseTableInput.Properties.select()
+    End Sub
+
+    Private Sub OnTimeoutInputKeyDown(ByVal e As HtmlEventProperties)
+        If DataExplorerIsSelectAllKey(e) Then mTimeoutInput.Properties.select()
+    End Sub
+
+    Private Sub OnColumnFilterValueKeyDown(ByVal e As HtmlEventProperties)
+        If DataExplorerIsSelectAllKey(e) Then
+            mFilterValue.Properties.select()
+            Return
+        End If
+        ' Enter uses exactly the same path as clicking Apply.
+        If CStr(e.key) = "Enter" Then OnColumnApplyFilter e
+    End Sub
+
+    Private Sub OnColumnApplyFilter(ByVal e As HtmlEventProperties)
+        On Error GoTo FilterError
+        Dim fieldName As String = DataExplorerContextField()
+        Dim operation As String = CStr(mFilterOperator.Properties.value)
+        Dim value As String = CStr(mFilterValue.Properties.value)
+        Dim filters As Dictionary = DataExplorerCopyViewFilters()
+        If Len(value) = 0 And operation <> "isNull" And operation <> "isNotNull" Then
+            Set filters = DataExplorerCopyViewFiltersExcept(fieldName)
+        Else
+            Dim spec As Dictionary = New Dictionary
+            spec.Item("op") = operation
+            spec.Item("value") = value
+            filters.Item(fieldName) = spec
+        End If
+        DataExplorerContextApply DataExplorerCopyViewSort(), filters
+        Return
+    FilterError:
+        Addin.Host.ShowMessageBox Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    ' Clear both view settings in one atomic, persisted update.
+    ' DataExplorerContextApply handles refreshing the threaded grid and reporting errors.
+    Private Sub OnClearAllSortingFilteringClick(ByVal e As HtmlEventProperties)
+        If rs Is Nothing Then Return
+        If DataExplorerDictionaryKeyCount(mViewSort) = 0 And _
+                DataExplorerDictionaryKeyCount(mViewFilters) = 0 Then Return
+        Dim emptySort As Dictionary = New Dictionary
+        Dim emptyFilters As Dictionary = New Dictionary
+        DataExplorerContextApply emptySort, emptyFilters
+    End Sub
+
+    Private Sub OnToolsClick(ByVal e As HtmlEventProperties)
+        If mToolsMenu Is Nothing Then Return
+        Dim isOpen As Boolean = (CStr(mToolsMenu.Properties.style.display) = "block")
+        If isOpen Then
+            DataExplorerCloseTools
+        Else
+            DataExplorerUpdateMenuLabels
+            mMenuDismiss.Properties.style.display = "block"
+            mHeaderMenuDismiss.Properties.style.display = "block"
+            mToolsMenu.Properties.style.display = "block"
+        End If
+    End Sub
+
+    Private Sub OnToolsDismissClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+    End Sub
+
+    Private Sub OnRefreshClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        On Error GoTo Failed
+        DataExplorerShowLoading True
+        If Not mFileDefinition Is Nothing Then RebindDataExplorerSource DataExplorerSettingsJson(mFileDefinition)
+        DataExplorerGridAction "refresh"
+        Return
+    Failed:
+        mSourceError = Err.Description
+        DataExplorerShowSourceError mSourceError
+        Addin.Host.ShowMessageBox "Refresh failed: " & Err.Description, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub DataExplorerOpenConnectionSettings(ByVal errorMessage As String)
+        If mSettingsPanel Is Nothing Then Return
+        If mSettingsApplying Then DataExplorerSetSettingsApplying False
+        ' Do not erase edits if the dialog is already open when a request fails.
+        If CStr(mSettingsPanel.Properties.style.display) <> "flex" Then
+            Dim connectionText As String = ""
+            Dim sourceText As String = ""
+            Dim baseText As String = ""
+            If Not mFileDefinition Is Nothing Then
+                On Error Resume Next
+                connectionText = CStr(mFileDefinition.Item("connection"))
+                sourceText = CStr(mFileDefinition.Item("source"))
+                baseText = CStr(mFileDefinition.Item("baseTable"))
+                Err.Clear
+                On Error GoTo 0
+            End If
+            mConnectionTemplate.Properties.value = "choose"
+            mConnectionInput.Properties.value = connectionText
+            mSourceInput.Properties.value = sourceText
+            mBaseTableInput.Properties.value = baseText
+            Dim savedTimeout As Long = 60
+            If Not mFileDefinition Is Nothing Then
+                On Error Resume Next
+                If DataExplorerDictionaryHasKey(mFileDefinition, "timeoutSeconds") Then _
+                    savedTimeout = CLng(mFileDefinition.Item("timeoutSeconds"))
+                Err.Clear
+                On Error GoTo 0
+            End If
+            If savedTimeout < 1 Or savedTimeout > 3600 Then savedTimeout = 60
+            mTimeoutInput.Properties.value = CStr(savedTimeout)
+        End If
+        If Not mSettingsError Is Nothing Then
+            mSettingsError.Properties.innerText = errorMessage
+            mSettingsError.Properties.style.display = IIf(Len(errorMessage), "block", "none")
+        End If
+        DataExplorerCloseTools
+        mSettingsPanel.Properties.style.display = "flex"
+    End Sub
+
+    ' chosen template. The selector always displays Choose a template;
+    ' existing connection strings remain untouched until a template is selected.
+    Private Sub OnConnectionTemplateChanged(ByVal e As HtmlEventProperties)
+        Dim templateName As String = CStr(mConnectionTemplate.Properties.value)
+        ' Reset the selector so the same template can be chosen again later.
+        mConnectionTemplate.Properties.value = "choose"
+        Dim example As String = ""
+        Select Case templateName
+            Case "jet"
+                example = "Provider=Microsoft.Jet.OLEDB.4.0;Data Source=C:\Databases\Northwind.mdb;"
+            Case "ace"
+                example = "Provider=Microsoft.ACE.OLEDB.12.0;Data Source=C:\Databases\Northwind.accdb;"
+            Case "sqlite"
+                example = "Provider=MSDASQL;Driver={SQLite3 ODBC Driver};Database=C:\Databases\example.db;"
+            Case "sqlole"
+                example = "Provider=MSOLEDBSQL19;Data Source=localhost;Initial Catalog=Northwind;Integrated Security=SSPI;Use Encryption for Data=Mandatory;Trust Server Certificate=False;"
+            Case "sqlodbc"
+                example = "Provider=MSDASQL;Driver={ODBC Driver 18 for SQL Server};Server=localhost;Database=Northwind;Trusted_Connection=Yes;Encrypt=Yes;TrustServerCertificate=No;"
+            Case "mysql"
+                ' The registered driver version must match the installed Connector/ODBC.
+                example = "Provider=MSDASQL;Driver={MySQL ODBC 9.5 Unicode Driver};Server=localhost;Port=3306;Database=mydatabase;User=myuser;Password=;"
+            Case "mariadb"
+                example = "Provider=MSDASQL;Driver={MariaDB ODBC 3.2 Driver};Server=localhost;Port=3306;Database=mydatabase;Uid=myuser;Pwd=;"
+            Case "postgres"
+                ' Use the registered Unicode driver name (sometimes includes x64).
+                example = "Provider=MSDASQL;Driver={PostgreSQL Unicode};Server=localhost;Port=5432;Database=mydatabase;Uid=myuser;Pwd=;"
+            Case "odbcdsn"
+                example = "Provider=MSDASQL;DSN=MyDataSource;UID=myuser;PWD=;"
+            Case Else
+                ' Placeholder selected: leave the connection string unchanged.
+                Return
+        End Select
+        mConnectionInput.Properties.value = example
+        mConnectionInput.Properties.focus()
+    End Sub
+
+    Private Sub OnSettingsClick(ByVal e As HtmlEventProperties)
+        DataExplorerOpenConnectionSettings mSourceError
+    End Sub
+
+    Private Sub OnCancelSettingsClick(ByVal e As HtmlEventProperties)
+        mSettingsPanel.Properties.style.display = "none"
+    End Sub
+
+    ' A connected Hypergrid accepts refresh only if the column schema is unchanged.
+    ' A changed connection string by itself does NOT imply a changed schema.
+    ' Include names and ADO types, not the record count, in the comparison.
+    Private Function DataExplorerSchemaSignature() As String
+        If rs Is Nothing Then Return ""
+        If rs.State <> adStateOpen Then Return ""
+        Dim signature As String = CStr(rs.Fields.Count) & ":"
+        Dim i As Long
+        For i = 0 To rs.Fields.Count - 1
+            Dim field As ADODB.Field = rs.Fields.Item(i)
+            signature &= CStr(Len(field.Name)) & ":" & field.Name & ":" & CStr(field.Type) & ";"
+        Next
+        Return signature
+    End Function
+
+    ' Show progress on the button while the connection is being validated.
+    ' Keep the button disabled to prevent duplicate Apply requests.
+    Private Sub DataExplorerSetSettingsApplying(ByVal applying As Boolean)
+        mSettingsApplying = applying
+        If mSettingsApplyButton Is Nothing Then Return
+        mSettingsApplyButton.Properties.disabled = applying
+        If applying Then
+            mSettingsApplyButton.Properties.innerHTML = "<span class=""de-settings-spinner""></span>Applying..."
+        Else
+            mSettingsApplyButton.Properties.innerText = "Apply settings"
+        End If
+    End Sub
+
+    Private Sub OnApplySettingsClick(ByVal e As HtmlEventProperties)
+        If mSettingsApplying Then Return
+        On Error GoTo Failed
+        DataExplorerSetSettingsApplying True
+        Dim candidate As Dictionary = New Dictionary
+        Dim conn As String = Trim$(CStr(mConnectionInput.Properties.value))
+        Dim source As String = Trim$(CStr(mSourceInput.Properties.value))
+        Dim baseTable As String = Trim$(CStr(mBaseTableInput.Properties.value))
+        If Len(conn) = 0 Or Len(source) = 0 Then _
+            Err.Raise vbObjectError + 614, , "Connection String and Data Source are required"
+        candidate.Item("connection") = conn
+        candidate.Item("source") = source
+        If Len(baseTable) Then candidate.Item("baseTable") = baseTable
+        Dim timeoutText As String = Trim$(CStr(mTimeoutInput.Properties.value))
+        If Len(timeoutText) = 0 Or Not IsNumeric(timeoutText) Then _
+            Err.Raise vbObjectError + 615, , "Timeout must be a whole number of seconds"
+        If InStr(timeoutText, ".") > 0 Or InStr(timeoutText, ",") > 0 Then _
+            Err.Raise vbObjectError + 615, , "Timeout must be a whole number of seconds"
+        Dim newTimeout As Long = CLng(timeoutText)
+        If newTimeout < 1 Or newTimeout > 3600 Then _
+            Err.Raise vbObjectError + 616, , "Timeout must be between 1 and 3600 seconds"
+        candidate.Item("timeoutSeconds") = newTimeout
+        If Not mFileDefinition Is Nothing Then
+            Dim existingSource As String = ""
+            Dim existingConnection As String = ""
+            On Error Resume Next
+            existingSource = CStr(mFileDefinition.Item("source"))
+            existingConnection = CStr(mFileDefinition.Item("connection"))
+            Err.Clear
+            On Error GoTo Failed
+            If source = existingSource And conn = existingConnection Then
+                Dim pref As Variant
+                For Each pref In Array("columnWidths", "zoom", "showNulls", "showAlternateRows", "showGridLines", "sort", "filters")
+                    On Error Resume Next
+                    candidate.Item(CStr(pref)) = mFileDefinition.Item(CStr(pref))
+                    Err.Clear
+                    On Error GoTo Failed
+                Next
+            End If
+        End If
+        ' Capture the schema before publishing the replacement datasource.
+        ' loadData() on an already initialized controller can leave the loading
+        ' overlay visible without starting another onGetRows cycle.
+        Dim oldSchema As String = DataExplorerSchemaSignature()
+        Dim wasInitialized As Boolean = mHypergridMetadataReady
+        Dim text As String = DataExplorerSettingsJson(candidate)
+        RebindDataExplorerSource text
+        Dim newSchema As String = DataExplorerSchemaSignature()
+        Dim bytes() As Byte = StrConv(text, vbFromUnicode)
+        mWritingFileData = True
+        DesignerHostSite.SetFileData bytes
+        mWritingFileData = False
+        mTimeoutSeconds = newTimeout
+        DataExplorerGridAction "setTimeout", mTimeoutSeconds * 1000
+        mSettingsPanel.Properties.style.display = "none"
+        mSourceError = ""
+        If Not mSettingsError Is Nothing Then mSettingsError.Properties.style.display = "none"
+        If wasInitialized And Len(oldSchema) And oldSchema = newSchema Then
+            ' This is the normal case for correcting a path or connection string.
+            ' refresh() is the supported path for an existing matching schema.
+            DebugLog("Data Explorer [settings] same schema: refresh existing Hypergrid")
+            DataExplorerShowLoading True
+            DataExplorerGridAction "refresh"
+        Else
+            ' The first good connection was intentionally never loaded on an
+            ' initial bind failure; initialize its controller for the first time.
+            ' Changed schemas require controller recreation if loadData rejects
+            ' reinitialization; do not try refresh() against a changed schema.
+            DebugLog("Data Explorer [settings] first load or changed schema: loadData")
+            mHypergridMetadataReady = False
+            DataExplorerLoadHypergrid
+        End If
+        DataExplorerSetSettingsApplying False
+        Return
+    Failed:
+        DataExplorerSetSettingsApplying False
+        mWritingFileData = False
+        mSourceError = Err.Description
+        DataExplorerShowLoading False
+        DataExplorerOpenConnectionSettings mSourceError
+    End Sub
+
+    Private Sub DataExplorerZoomStep(ByVal delta As Long)
+        Dim nextZoom As Long = mGridZoom + delta
+        If nextZoom < 25 Then nextZoom = 25
+        If nextZoom > 400 Then nextZoom = 400
+        If nextZoom = mGridZoom Then Return
+        On Error GoTo ZoomError
+        DataExplorerGridAction "setZoom", nextZoom
+        mGridZoom = nextZoom
+        If Not mFileDefinition Is Nothing Then
+            Dim candidateFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+            candidateFile.Item("zoom") = mGridZoom
+            Dim bytes() As Byte = StrConv(DataExplorerSettingsJson(candidateFile), vbFromUnicode)
+            mWritingFileData = True
+            DesignerHostSite.SetFileData bytes
+            mWritingFileData = False
+            Set mFileDefinition = candidateFile
+        End If
+        Return
+    ZoomError:
+        mWritingFileData = False
+        Addin.Host.DebugConsole.PrintText("Data Explorer: zoom failed: " & Err.Description)
+    End Sub
+
+    Private Sub OnZoomInClick(ByVal e As HtmlEventProperties)
+        If mZoomSuppressClick Then
+            mZoomSuppressClick = False
+            Return
+        End If
+        DataExplorerZoomStep 5
+    End Sub
+
+    Private Sub OnZoomOutClick(ByVal e As HtmlEventProperties)
+        If mZoomSuppressClick Then
+            mZoomSuppressClick = False
+            Return
+        End If
+        DataExplorerZoomStep -5
+    End Sub
+
+    Private Sub OnZoomInPointerDown(ByVal e As HtmlEventProperties)
+        mZoomRepeatActive = False
+        mZoomSuppressClick = False
+        If Not mZoomInButton Is Nothing Then mZoomInButton.Properties.className = "de-zoom-holding"
+    End Sub
+
+    Private Sub OnZoomOutPointerDown(ByVal e As HtmlEventProperties)
+        mZoomRepeatActive = False
+        mZoomSuppressClick = False
+        If Not mZoomOutButton Is Nothing Then mZoomOutButton.Properties.className = "de-zoom-holding"
+    End Sub
+
+    Private Sub DataExplorerStopZoomHold()
+        If Not mZoomInButton Is Nothing Then mZoomInButton.Properties.className = ""
+        If Not mZoomOutButton Is Nothing Then mZoomOutButton.Properties.className = ""
+    End Sub
+
+    Private Sub OnZoomPointerUp(ByVal e As HtmlEventProperties)
+        ' A normal click gives one 5% step on release. If a hold has already
+        ' repeated, suppress the subsequent click to avoid an extra jump.
+        mZoomSuppressClick = mZoomRepeatActive
+        DataExplorerStopZoomHold
+    End Sub
+
+    Private Sub OnZoomPointerCancel(ByVal e As HtmlEventProperties)
+        DataExplorerStopZoomHold
+        mZoomRepeatActive = False
+        mZoomSuppressClick = False
+    End Sub
+
+    Private Sub OnZoomInRepeat(ByVal e As HtmlEventProperties)
+        mZoomRepeatActive = True
+        DataExplorerZoomStep 5
+    End Sub
+
+    Private Sub OnZoomOutRepeat(ByVal e As HtmlEventProperties)
+        mZoomRepeatActive = True
+        DataExplorerZoomStep -5
+    End Sub
+
+    Private Sub OnAutoFitClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        On Error Resume Next
+        DataExplorerGridAction "autoFitColumnWidths"
+    End Sub
+
+    Private Sub OnResetWidthsClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        On Error Resume Next
+        DataExplorerGridAction "resetColumnWidths"
+    End Sub
+
+    ' Tools display preferences are document-local, just like zoom and widths.
+    ' Update the IDE file buffer, letting the IDE decide when to save the file.
+    Private Sub DataExplorerSaveDisplayPreferences()
+        If mFileDefinition Is Nothing Then Return
+        On Error GoTo PreferenceError
+        Dim candidateFile As Dictionary = JsonConverter.ParseJson(DataExplorerSettingsJson(mFileDefinition))
+        candidateFile.Item("showNulls") = mShowNulls
+        candidateFile.Item("showAlternateRows") = mShowAlternateRows
+        candidateFile.Item("showGridLines") = mShowGridLines
+        Dim bytes() As Byte = StrConv(DataExplorerSettingsJson(candidateFile), vbFromUnicode)
+        mWritingFileData = True
+        DesignerHostSite.SetFileData bytes
+        mWritingFileData = False
+        Set mFileDefinition = candidateFile
+        Return
+    PreferenceError:
+        mWritingFileData = False
+        Addin.Host.DebugConsole.PrintText "Data Explorer: cannot persist display preferences: " & Err.Description
+    End Sub
+
+    Private Sub OnToggleNullsClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        mShowNulls = Not mShowNulls
+        On Error Resume Next
+        DataExplorerGridAction "showNulls", mShowNulls
+        DataExplorerUpdateMenuLabels
+        DataExplorerSaveDisplayPreferences
+    End Sub
+
+    Private Sub OnToggleStripesClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        mShowAlternateRows = Not mShowAlternateRows
+        On Error Resume Next
+        DataExplorerGridAction "showAlternateRowColors", mShowAlternateRows
+        DataExplorerUpdateMenuLabels
+        DataExplorerSaveDisplayPreferences
+    End Sub
+
+    Private Sub OnToggleLinesClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        mShowGridLines = Not mShowGridLines
+        On Error Resume Next
+        DataExplorerGridAction "showGridLines", mShowGridLines
+        DataExplorerUpdateMenuLabels
+        DataExplorerSaveDisplayPreferences
+    End Sub
+
+    ' Copy All uses the existing loading overlay; selected copies do not.
+    ' Restore its normal text afterwards so datasource refreshes still say Loading...
+    Private Sub DataExplorerShowCopyLoading(ByVal show As Boolean)
+        If mLoadingOverlay Is Nothing Then Return
+        If show Then
+            mLoadingOverlay.Properties.innerHTML = "<div class=""de-hypergrid-spinner""></div><div>Copying all records...</div>"
+            DataExplorerShowLoading True
+            ' Allow the UI to paint the overlay before the synchronous copy begins.
+            DoEvents
+        Else
+            DataExplorerShowLoading False
+            mLoadingOverlay.Properties.innerHTML = "<div class=""de-hypergrid-spinner""></div><div>Loading...</div>"
+        End If
+    End Sub
+
+    ' Copy uses the threaded reader's data contract, but runs on the UI thread
+    ' for the initial read-only release so clipboard operations stay in the STA.
+    ' A missing selection method is an error, never a silent Copy All.
+    Private Sub DataExplorerCopy(ByVal format As String, Optional ByVal scope As String = "selected")
+        On Error GoTo Failed
+        If mExportBusy Then Return
+        If rs Is Nothing Then Err.Raise vbObjectError + 615, , "No datasource is open"
+        Dim count As Long = IIf(mSqlPaged, mSqlPageRowCount, rs.RecordCount)
+        Dim first As Long = 0
+        Dim finish As Long = count
+        If scope = "selected" Then
+            Dim selected As String = Trim$(CStr(DataExplorerGridAction("getSelectedRows")))
+            Dim span() As String = Split(selected, ":")
+            If UBound(span) <> 1 Then Err.Raise vbObjectError + 616, , "Select a contiguous row range first"
+            ' The controller reports an inclusive selection, e.g. "3:5" means
+            ' rows 3, 4 and 5.  ReadRange uses a half-open [first, finish)
+            ' interval, so convert its end to exclusive here.
+            first = CLng(span(0))
+            Dim lastSelected As Long = CLng(span(1))
+            If lastSelected < first Or lastSelected >= count Then _
+                Err.Raise vbObjectError + 617, , "Selected row range is invalid or source is empty"
+            finish = lastSelected + 1
+        ElseIf scope <> "all" Then
+            Err.Raise vbObjectError + 618, , "Unknown copy scope: " & scope
+        End If
+        If first < 0 Or finish <= first Or finish > count Then _
+            Err.Raise vbObjectError + 617, , "Selected row range is invalid or source is empty"
+        mExportBusy = True
+        If scope = "all" Then DataExplorerShowCopyLoading True
+        Dim worker As GetRowsThread = New GetRowsThread
+        Dim pagePredicate As String = ""
+        Dim pageOrder As String = ""
+        If mSqlPaged Then
+            pagePredicate = DataExplorerSqlPagePredicate(mViewFilters)
+            pageOrder = DataExplorerWorkerPageOrder()
+        End If
+        worker.SetupGlobals mSqlPaged, count, mSqlPageOrderKey, _
+            connectionStr, mSqlPageSelect, sqlString, tableName, queryName, mIdentifierQuote, _
+            JsonConverter.ConvertToJson(mViewSort), JsonConverter.ConvertToJson(mViewFilters), _
+            pagePredicate, pageOrder, CStr(ObjPtr(Me)) & ":" & CStr(mIdentityGeneration)
+        Dim result As String = ""
+        Dim rowStart As Long
+        Dim rowEnd As Long
+        Dim rowArray As Collection = New Collection
+        For rowStart = first To finish - 1 Step 256
+            rowEnd = rowStart + 256
+            If rowEnd > finish Then rowEnd = finish
+            Dim part As Collection = JsonConverter.ParseJson(worker.ReadRange(rowStart, rowEnd))
+            Dim row As Variant
+            For Each row In part
+                rowArray.Add row
+            Next
+        Next
+        If format = "JSON" Then
+            Dim namedRows As Collection = New Collection
+            Dim positional As Variant
+            For Each positional In rowArray
+                Dim named As Dictionary = New Dictionary
+                Dim colIndex As Long = 0
+                Dim value As Variant
+                For Each value In positional
+                    Dim columnName As String = rs.Fields.Item(colIndex).Name
+                    named.Item(columnName) = value
+                    colIndex += 1
+                Next
+                namedRows.Add named
+            Next
+            result = JsonConverter.ConvertToJson(namedRows)
+        Else
+            Dim delimiter As String = IIf(format = "CSV", ",", vbTab)
+            Dim item As Variant
+            Dim outputRowIndex As Long = 0
+            For Each item In rowArray
+                Dim cell As Variant
+                Dim line As String = ""
+                Dim outputFieldIndex As Long = 0
+                For Each cell In item
+                    If outputFieldIndex > 0 Then line &= delimiter
+                    outputFieldIndex += 1
+                    Dim text As String = ""
+                    If Not IsNull(cell) Then text = CStr(cell)
+                    If format = "CSV" Then
+                        Dim quoted As Boolean = (InStr(text, ",") > 0 Or InStr(text, vbCr) > 0 Or _
+                            InStr(text, vbLf) > 0 Or InStr(text, """") > 0)
+                        text = Replace(text, """", """""")
+                        If quoted Then text = """" & text & """"
+                    Else
+                        text = Replace(Replace(Replace(text, vbTab, " "), vbCr, " "), vbLf, " ")
+                    End If
+                    line &= text
+                Next
+                If outputRowIndex > 0 Then result &= vbCrLf
+                result &= line
+                outputRowIndex += 1
+            Next
+        End If
+        Clipboard.Clear
+        Clipboard.SetText result, vbCFUnicodeText
+        If scope = "all" Then DataExplorerShowCopyLoading False
+        mExportBusy = False
+        ' Only confirm after the clipboard write has succeeded.  A notification
+        ' failure must never turn a successful copy into a reported copy failure.
+        On Error Resume Next
+        DataExplorerGridAction "flashMessage", "✓ copied to clipboard", 5000
+        On Error GoTo 0
+        Return
+    Failed:
+        Dim copyFailure As String = Err.Description
+        On Error Resume Next
+        If scope = "all" Then DataExplorerShowCopyLoading False
+        mExportBusy = False
+        On Error GoTo 0
+        Addin.Host.ShowMessageBox "Copy " & format & " failed: " & copyFailure, "OK", "Data Explorer"
+    End Sub
+
+    Private Sub OnCopyJsonClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "JSON", "selected"
+    End Sub
+    Private Sub OnCopyJsonAllClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "JSON", "all"
+    End Sub
+    Private Sub OnCopyCsvClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "CSV", "selected"
+    End Sub
+    Private Sub OnCopyCsvAllClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "CSV", "all"
+    End Sub
+    Private Sub OnCopyTsvClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "TSV", "selected"
+    End Sub
+    Private Sub OnCopyTsvAllClick(ByVal e As HtmlEventProperties)
+        DataExplorerCloseTools
+        DataExplorerCopy "TSV", "all"
+    End Sub
+
+    Private Sub Designer_OnActivated()
+        DebugLog(CurrentProcedureName)
+    End Sub
+
+    Private Sub Designer_OnClosed()
+        DebugLog(CurrentProcedureName)
+
+        On Error Resume Next
+        If Not rs Is Nothing Then
+                        If rs.State = adStateOpen Then rs.Close
+        End If
+        Set rs = Nothing
+        If Not mSqlPageConnection Is Nothing Then
+            If mSqlPageConnection.State = adStateOpen Then mSqlPageConnection.Close
+        End If
+        Set mSqlPageConnection = Nothing
+    End Sub
+
+    Private Sub Designer_OnClosing()
+        DebugLog(CurrentProcedureName)
+    End Sub
+
+    Private Sub Designer_OnDeactivated()
+        DebugLog(CurrentProcedureName)
+    End Sub
+
+    Private Sub Designer_OnSaveCompleted()
+        DebugLog(CurrentProcedureName)
+    End Sub
+End Class

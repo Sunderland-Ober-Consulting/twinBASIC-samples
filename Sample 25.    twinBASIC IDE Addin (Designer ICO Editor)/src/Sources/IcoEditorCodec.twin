@@ -1,0 +1,475 @@
+' ICO file codec + native BMP preview generator.
+' ICO output: only selected 32-bit BGRA/DIB images with 1-bit AND masks.
+' ICO input: Win32 CreateIconFromResourceEx handles DIB and PNG icon frames.
+' All alpha values in the editor are straight (unpremultiplied) ARGB.
+Module IcoEditorCodec
+    Public Const ICON_LAYERS As Long = 7
+    Public Const ICON_SLOT As Long = 65536   ' 256 * 256
+
+    Private Type ICONINFO
+        fIcon As Long
+        xHotspot As Long
+        yHotspot As Long
+        hbmMask As LongPtr
+        hbmColor As LongPtr
+    End Type
+
+    Private Type BITMAPINFOHEADER
+        biSize As Long
+        biWidth As Long
+        biHeight As Long
+        biPlanes As Integer
+        biBitCount As Integer
+        biCompression As Long
+        biSizeImage As Long
+        biXPelsPerMeter As Long
+        biYPelsPerMeter As Long
+        biClrUsed As Long
+        biClrImportant As Long
+    End Type
+
+    Private Type BITMAPINFO256
+        header As BITMAPINFOHEADER
+        palette(0 To 255) As Long
+    End Type
+
+    Private Declare PtrSafe Function CreateIconFromResourceEx Lib "user32" ( _
+        ByRef presbits As Byte, ByVal dwResSize As Long, ByVal fIcon As Long, _
+        ByVal dwVer As Long, ByVal cxDesired As Long, ByVal cyDesired As Long, _
+        ByVal Flags As Long) As LongPtr
+    Private Declare PtrSafe Function DestroyIcon Lib "user32" (ByVal hIcon As LongPtr) As Long
+    Private Declare PtrSafe Function GetIconInfo Lib "user32" (ByVal hIcon As LongPtr, ByRef piconinfo As ICONINFO) As Long
+    Private Declare PtrSafe Function GetDC Lib "user32" (ByVal hWnd As LongPtr) As LongPtr
+    Private Declare PtrSafe Function ReleaseDC Lib "user32" (ByVal hWnd As LongPtr, ByVal hDC As LongPtr) As Long
+    Private Declare PtrSafe Function GetDIBits Lib "gdi32" ( _
+        ByVal hDC As LongPtr, ByVal hBitmap As LongPtr, _
+        ByVal uStartScan As Long, ByVal cScanLines As Long, _
+        ByRef lpvBits As Byte, ByRef lpbi As BITMAPINFO256, _
+        ByVal uUsage As Long) As Long
+    Private Declare PtrSafe Function DeleteObject Lib "gdi32" (ByVal hObject As LongPtr) As Long
+    Private Declare PtrSafe Function CryptBinaryToStringW Lib "crypt32" ( _
+        ByRef pbBinary As Byte, ByVal cbBinary As Long, ByVal dwFlags As Long, _
+        ByVal pszString As LongPtr, ByRef pcchString As Long) As Long
+
+    Public Function IconSize(ByVal layer As Long) As Long
+        Select Case layer
+            Case 0: Return 16
+            Case 1: Return 24
+            Case 2: Return 32
+            Case 3: Return 48
+            Case 4: Return 64
+            Case 5: Return 128
+            Case 6: Return 256
+        End Select
+        Return 32
+    End Function
+
+    Public Function PackARGB(ByVal a As Long, ByVal r As Long, ByVal g As Long, ByVal b As Long) As Long
+        Dim val As LongLong
+        val = CLngLng(a And 255) * 16777216 + _
+              CLngLng(r And 255) * 65536 + _
+              CLngLng(g And 255) * 256 + (b And 255)
+        If val > 2147483647 Then val = val - 4294967296#
+        Return CLng(val)
+    End Function
+
+    Public Function AlphaOf(ByVal argb As Long) As Long
+        Return ((argb And &HFF000000) \ 16777216) And 255
+    End Function
+    Public Function RedOf(ByVal argb As Long) As Long
+        Return ((argb And &HFF0000) \ 65536) And 255
+    End Function
+    Public Function GreenOf(ByVal argb As Long) As Long
+        Return ((argb And &HFF00&) \ 256) And 255
+    End Function
+    Public Function BlueOf(ByVal argb As Long) As Long
+        Return argb And 255
+    End Function
+
+    Private Function U16(ByRef bytes() As Byte, ByVal p As Long) As Long
+        Return CLng(bytes(p)) + CLng(bytes(p + 1)) * 256
+    End Function
+    Private Function U32(ByRef bytes() As Byte, ByVal p As Long) As LongLong
+        Return CLngLng(bytes(p)) + CLngLng(bytes(p + 1)) * 256 + _
+               CLngLng(bytes(p + 2)) * 65536 + CLngLng(bytes(p + 3)) * 16777216
+    End Function
+    Private Sub Put16(ByRef bytes() As Byte, ByVal p As Long, ByVal v As Long)
+        bytes(p) = v And 255
+        bytes(p + 1) = (v \ 256) And 255
+    End Sub
+    Private Sub Put32(ByRef bytes() As Byte, ByVal p As Long, ByVal v As Long)
+        bytes(p) = v And 255
+        bytes(p + 1) = (v \ 256) And 255
+        bytes(p + 2) = (v \ 65536) And 255
+        bytes(p + 3) = (v \ 16777216) And 255
+    End Sub
+
+    ' Decode one RT_ICON frame through the Windows icon decoder.  It understands
+    ' PNG-compressed frames and ordinary 1/4/8/24/32-bit DIB icon resources.
+    Private Function DecodeFrame(ByRef fileBytes() As Byte, ByVal p As Long, _
+                                 ByVal count As Long, ByVal side As Long, _
+                                 ByVal layer As Long, ByRef pixels() As Long) As Boolean
+        Dim hIcon As LongPtr
+        Dim hDC As LongPtr
+        Dim ii As ICONINFO
+        Dim info As BITMAPINFO256
+        Dim maskInfo As BITMAPINFO256
+        Dim colors() As Byte
+        Dim masks() As Byte
+        Dim alignedFrame() As Byte
+        Dim j As Long
+        Dim andStride As Long
+        Dim hasAlpha As Boolean
+        Dim hasMask As Boolean
+        Dim x As Long, y As Long, o As Long, c As Long
+        Dim a As Long
+
+        On Error GoTo Failure
+        ReDim alignedFrame(0 To count - 1)
+        For j = 0 To count - 1
+            alignedFrame(j) = fileBytes(p + j)
+        Next
+        hIcon = CreateIconFromResourceEx(alignedFrame(0), count, 1, &H30000, side, side, 0)
+        If hIcon = 0 Then GoTo Failure
+        If GetIconInfo(hIcon, ii) = 0 Then GoTo Failure
+        If ii.hbmColor = 0 Then GoTo Failure  ' monochrome-only is uncommon
+        hDC = GetDC(0)
+        If hDC = 0 Then GoTo Failure
+
+        ReDim colors(0 To side * side * 4 - 1)
+        With info.header
+            .biSize = 40
+            .biWidth = side
+            .biHeight = -side       ' top-down, same coordinates as our editor
+            .biPlanes = 1
+            .biBitCount = 32
+            .biCompression = 0
+        End With
+        If GetDIBits(hDC, ii.hbmColor, 0, side, colors(0), info, 0) = 0 Then GoTo Failure
+
+        hasAlpha = False
+        For c = 3 To UBound(colors) Step 4
+            If colors(c) <> 0 Then
+                hasAlpha = True
+                Exit For
+            End If
+        Next
+
+        andStride = ((side + 31) \ 32) * 4
+        ReDim masks(0 To andStride * side - 1)
+        With maskInfo.header
+            .biSize = 40
+            .biWidth = side
+            .biHeight = -side
+            .biPlanes = 1
+            .biBitCount = 1
+            .biCompression = 0
+            .biClrUsed = 2
+        End With
+        If ii.hbmMask <> 0 Then
+            hasMask = (GetDIBits(hDC, ii.hbmMask, 0, side, masks(0), maskInfo, 0) <> 0)
+        End If
+
+        For y = 0 To side - 1
+            For x = 0 To side - 1
+                o = (y * side + x) * 4
+                a = 255
+                If hasAlpha Then a = colors(o + 3)
+                ' The AND mask remains authoritative for fully transparent pixels.
+                If hasMask Then
+                    If (masks(y * andStride + (x \ 8)) And (128 \ (2 ^ (x Mod 8)))) <> 0 Then a = 0
+                End If
+                pixels(layer * ICON_SLOT + y * side + x) = PackARGB(a, colors(o + 2), colors(o + 1), colors(o))
+            Next
+        Next
+        DecodeFrame = True
+
+Failure:
+        If hDC <> 0 Then ReleaseDC 0, hDC
+        If ii.hbmColor <> 0 Then DeleteObject ii.hbmColor
+        If ii.hbmMask <> 0 Then DeleteObject ii.hbmMask
+        If hIcon <> 0 Then DestroyIcon hIcon
+    End Function
+
+    ' Some existing ICOs declare 64x64 in the directory but contain a 64x63
+    ' 4-bpp DIB (the attached tb.ico.ico is one).  GDI icon decoding requests
+    ' square output and can reject or stretch such a frame, so decode indexed
+    ' pixels and the 1-bit transparency mask exactly, then pad the unused row.
+    ' This fallback is used ONLY for non-square, uncompressed 4-bpp DIBs.
+    Private Function DecodeNonSquare4bpp(ByRef input() As Byte, ByVal p As Long, _
+                                        ByVal count As Long, ByVal w As Long, _
+                                        ByVal h As Long, ByVal side As Long, _
+                                        ByVal layer As Long, ByRef pixels() As Long) As Boolean
+        Dim headerSize As Long, colors As Long
+        Dim paletteStart As Long, xorStart As Long, maskStart As Long
+        Dim xorStride As Long, maskStride As Long
+        Dim x As Long, y As Long, fileRow As Long, nibble As Long
+        Dim palEntry As Long, maskByte As Long, a As Long
+        Dim idx As Long, location As Long
+        On Error GoTo BadFrame
+        If count < 40 Or w < 1 Or h < 1 Or w > side Or h > side Then Exit Function
+        headerSize = CLng(U32(input, p))
+        If headerSize < 40 Or headerSize > count Then Exit Function
+        If U16(input, p + 14) <> 4 Then Exit Function
+        If U32(input, p + 16) <> 0 Then Exit Function ' BI_RGB only
+        colors = CLng(U32(input, p + 32))
+        If colors = 0 Then colors = 16
+        If colors < 1 Or colors > 16 Then Exit Function
+        paletteStart = p + headerSize
+        xorStride = ((w * 4 + 31) \ 32) * 4
+        maskStride = ((w + 31) \ 32) * 4
+        xorStart = paletteStart + colors * 4
+        maskStart = xorStart + xorStride * h
+        If CLngLng(maskStart) + CLngLng(maskStride) * h > CLngLng(p) + count Then Exit Function
+        For y = 0 To h - 1
+            fileRow = h - 1 - y
+            For x = 0 To w - 1
+                location = xorStart + fileRow * xorStride + x \ 2
+                If (x And 1) = 0 Then
+                    nibble = (input(location) \ 16) And 15
+                Else
+                    nibble = input(location) And 15
+                End If
+                If nibble >= colors Then Exit Function
+                palEntry = paletteStart + nibble * 4
+                maskByte = input(maskStart + fileRow * maskStride + x \ 8)
+                a = 255
+                If (maskByte And (128 \ (2 ^ (x And 7)))) <> 0 Then a = 0
+                idx = layer * ICON_SLOT + y * side + x
+                pixels(idx) = PackARGB(a, input(palEntry + 2), input(palEntry + 1), input(palEntry))
+            Next
+        Next
+        Return True
+BadFrame:
+        Return False
+    End Function
+
+    Public Function DecodeIco(ByRef input() As Byte, ByRef pixels() As Long, _
+                              ByRef sourceWidth() As Long, ByRef sourceHeight() As Long) As Boolean
+        Dim fileLen As Long
+        Dim entries As Long
+        Dim e As Long, side As Long, layer As Long
+        Dim p As Long, count As Long, actualW As Long, actualH As Long
+        Dim frameOffset As LongLong, frameSize As LongLong
+        Dim loaded(0 To 6) As Boolean
+        Dim srcLayer As Long, target As Long, distance As Long
+        Dim nearestDistance As Long
+        Dim x As Long, y As Long, n As Long, srcN As Long
+
+        On Error GoTo InvalidFile
+        fileLen = UBound(input) + 1
+        If fileLen < 6 Then Exit Function
+        If U16(input, 0) <> 0 Or U16(input, 2) <> 1 Then Exit Function
+        entries = U16(input, 4)
+        If entries < 1 Or entries > 1024 Then Exit Function
+        If CLngLng(6) + CLngLng(entries) * 16 > fileLen Then Exit Function
+        ReDim sourceWidth(0 To ICON_LAYERS - 1)
+        ReDim sourceHeight(0 To ICON_LAYERS - 1)
+
+        For e = 0 To entries - 1
+            p = 6 + e * 16
+            side = input(p): If side = 0 Then side = 256
+            n = input(p + 1): If n = 0 Then n = 256
+            frameSize = U32(input, p + 8)
+            frameOffset = U32(input, p + 12)
+            If frameSize < 40 Or frameSize > fileLen Then GoTo NextEntry
+            If frameOffset < 6 + entries * 16 Then GoTo NextEntry
+            If frameOffset + frameSize > fileLen Then GoTo NextEntry
+            actualW = side: actualH = n
+            ' In a DIB icon biHeight includes both XOR and AND images;
+            ' prefer it to the directory when the metadata disagree.
+            If U32(input, CLng(frameOffset)) = 40 Then
+                If U32(input, CLng(frameOffset) + 4) > 0 And _
+                   U32(input, CLng(frameOffset) + 4) <= 256 Then
+                    actualW = CLng(U32(input, CLng(frameOffset) + 4))
+                End If
+                If U32(input, CLng(frameOffset) + 8) > 0 And _
+                   U32(input, CLng(frameOffset) + 8) <= 512 Then
+                    actualH = CLng(U32(input, CLng(frameOffset) + 8) \ 2)
+                End If
+            End If
+            layer = -1
+            For target = 0 To 6
+                If IconSize(target) = actualW Then layer = target: Exit For
+            Next
+            If layer < 0 Or actualH < 1 Or actualH > actualW Then GoTo NextEntry
+            If Not loaded(layer) Then
+                If actualW = actualH Then
+                    loaded(layer) = DecodeFrame(input, CLng(frameOffset), CLng(frameSize), actualW, layer, pixels)
+                Else
+                    loaded(layer) = DecodeNonSquare4bpp(input, CLng(frameOffset), CLng(frameSize), _
+                                                        actualW, actualH, IconSize(layer), layer, pixels)
+                End If
+                If loaded(layer) Then
+                    sourceWidth(layer) = actualW
+                    sourceHeight(layer) = actualH
+                End If
+            End If
+NextEntry:
+        Next
+
+        Dim anyLoaded As Boolean
+        For layer = 0 To 6
+            If loaded(layer) Then anyLoaded = True
+        Next
+        If Not anyLoaded Then Exit Function
+
+        ' Populate missing editor previews from the nearest imported frame.
+        ' These generated frames are NOT included by the caller when saving
+        ' unless the user edits them or explicitly copies to all sizes.
+        For layer = 0 To 6
+            If Not loaded(layer) Then
+                nearestDistance = 99999
+                srcLayer = -1
+                For target = 0 To 6
+                    If loaded(target) Then
+                        distance = Abs(IconSize(target) - IconSize(layer))
+                        If distance < nearestDistance Then
+                            nearestDistance = distance
+                            srcLayer = target
+                        End If
+                    End If
+                Next
+                n = IconSize(layer)
+                srcN = IconSize(srcLayer)
+                For y = 0 To n - 1
+                    For x = 0 To n - 1
+                        pixels(layer * ICON_SLOT + y * n + x) = _
+                            pixels(srcLayer * ICON_SLOT + ((y * srcN) \ n) * srcN + ((x * srcN) \ n))
+                    Next
+                Next
+            End If
+        Next
+        Return True
+InvalidFile:
+        Return False
+    End Function
+
+    ' Export Windows ICO container.  256x256 is stored as a legal uncompressed
+    ' BMP/DIB RT_ICON, not PNG-compressed; this prioritises a dependency-free writer.
+    Public Function EncodeIco(ByRef pixels() As Long, ByVal includedMask As Long) As Byte()
+        Dim result() As Byte
+        Dim total As Long, offset As Long, directory As Long
+        Dim layer As Long, n As Long, imageSize As Long, maskStride As Long
+        Dim entryCount As Long, entryIndex As Long
+        Dim x As Long, y As Long, pixelBase As Long, maskBase As Long
+        Dim p As Long, a As Long, row As Long, src As Long
+
+        For layer = 0 To ICON_LAYERS - 1
+            If (includedMask And CLng(2 ^ layer)) <> 0 Then
+                entryCount = entryCount + 1
+                n = IconSize(layer)
+                maskStride = ((n + 31) \ 32) * 4
+                total = total + 40 + n * n * 4 + maskStride * n
+            End If
+        Next
+        If entryCount = 0 Then Err.Raise 5, "EncodeIco", "No icon resolutions selected for saving"
+        total = total + 6 + entryCount * 16
+        ReDim result(0 To total - 1)
+        Put16 result, 0, 0
+        Put16 result, 2, 1
+        Put16 result, 4, entryCount
+        offset = 6 + entryCount * 16
+        entryIndex = 0
+        For layer = 0 To ICON_LAYERS - 1
+            If (includedMask And CLng(2 ^ layer)) = 0 Then GoTo NextIncludedFrame
+            n = IconSize(layer)
+            maskStride = ((n + 31) \ 32) * 4
+            imageSize = 40 + n * n * 4 + maskStride * n
+            directory = 6 + entryIndex * 16
+            result(directory) = n And 255  ' zero encodes 256
+            result(directory + 1) = n And 255
+            Put16 result, directory + 4, 1
+            Put16 result, directory + 6, 32
+            Put32 result, directory + 8, imageSize
+            Put32 result, directory + 12, offset
+
+            Put32 result, offset, 40
+            Put32 result, offset + 4, n
+            Put32 result, offset + 8, n * 2  ' colour XOR + 1-bit AND planes
+            Put16 result, offset + 12, 1
+            Put16 result, offset + 14, 32
+            Put32 result, offset + 20, n * n * 4 + maskStride * n
+            pixelBase = offset + 40
+            maskBase = pixelBase + n * n * 4
+            For y = 0 To n - 1
+                row = n - 1 - y   ' DIB rows are bottom-up
+                For x = 0 To n - 1
+                    src = pixels(layer * ICON_SLOT + row * n + x)
+                    p = pixelBase + (y * n + x) * 4
+                    result(p) = BlueOf(src)
+                    result(p + 1) = GreenOf(src)
+                    result(p + 2) = RedOf(src)
+                    a = AlphaOf(src)
+                    result(p + 3) = a
+                    If a = 0 Then
+                        p = maskBase + y * maskStride + x \ 8
+                        result(p) = result(p) Or CByte(128 \ (2 ^ (x Mod 8)))
+                    End If
+                Next
+            Next
+            offset = offset + imageSize
+            entryIndex = entryIndex + 1
+NextIncludedFrame:
+        Next
+        Return result
+    End Function
+
+    ' Generate an ordinary 24-bit Windows BMP, composited on a checkerboard.
+    ' We transmit it to the IDE's DOM as a data: URI, not as an HTML <canvas>.
+    Public Function DisplayBmp(ByRef pixels() As Long, ByVal layer As Long) As Byte()
+        Dim result() As Byte
+        Dim n As Long, stride As Long, total As Long
+        Dim x As Long, y As Long, row As Long, p As Long
+        Dim argb As Long, a As Long, bg As Long, r As Long, g As Long, b As Long
+        n = IconSize(layer)
+        stride = ((n * 3 + 3) \ 4) * 4
+        total = 54 + stride * n
+        ReDim result(0 To total - 1)
+        result(0) = 66: result(1) = 77       ' BM
+        Put32 result, 2, total
+        Put32 result, 10, 54
+        Put32 result, 14, 40
+        Put32 result, 18, n
+        Put32 result, 22, n
+        Put16 result, 26, 1
+        Put16 result, 28, 24
+        Put32 result, 34, stride * n
+        For y = 0 To n - 1
+            row = n - 1 - y
+            For x = 0 To n - 1
+                argb = pixels(layer * ICON_SLOT + row * n + x)
+                a = AlphaOf(argb)
+                If (((x \ 8) + (row \ 8)) And 1) = 0 Then bg = 213 Else bg = 244
+                r = (RedOf(argb) * a + bg * (255 - a) + 127) \ 255
+                g = (GreenOf(argb) * a + bg * (255 - a) + 127) \ 255
+                b = (BlueOf(argb) * a + bg * (255 - a) + 127) \ 255
+                p = 54 + y * stride + x * 3
+                result(p) = b
+                result(p + 1) = g
+                result(p + 2) = r
+            Next
+        Next
+        Return result
+    End Function
+
+    Public Function ToBase64(ByRef data() As Byte) As String
+        Const CRYPT_STRING_BASE64_NOCRLF As Long = &H40000001
+        Dim charCount As Long
+        Dim strResult As String
+        Dim stopAt As Long
+        On Error GoTo Failed
+        If CryptBinaryToStringW(data(0), UBound(data) + 1, _
+                                CRYPT_STRING_BASE64_NOCRLF, 0, charCount) = 0 Then GoTo Failed
+        strResult = String$(charCount, vbNullChar)
+        If CryptBinaryToStringW(data(0), UBound(data) + 1, _
+                                CRYPT_STRING_BASE64_NOCRLF, StrPtr(strResult), charCount) = 0 Then GoTo Failed
+        stopAt = InStr(strResult, vbNullChar)
+        If stopAt > 0 Then
+            Return Left$(strResult, stopAt - 1)
+        End If
+        Return Left$(strResult, charCount)
+Failed:
+        Return vbNullString
+    End Function
+End Module

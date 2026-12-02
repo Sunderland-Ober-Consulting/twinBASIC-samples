@@ -1,0 +1,41 @@
+[ClassId("6DB2FF1D-F9BE-4C3E-9D7F-515E46E36EAC")]
+[InterfaceId("217032FB-B259-4633-BED0-34C7C21DF57E")]
+Public Class Dictionary
+    
+    ' A simple dictionary, using a tB Collection for backing
+    Private m_Collection As Collection = New Collection
+
+    Public Sub New()
+        m_Collection.KeyCompareMode = vbBinaryCompare
+    End Sub
+    
+    [DefaultMember]
+    Public Property Get Item(ByVal Key As String) As Variant
+        Return m_Collection.Item(Key)
+    End Property
+    
+    Public Property Let Item(ByVal Key As String, Value As Variant)
+        If m_Collection.Exists(Key) Then
+            m_Collection.Remove(Key)
+        End If
+        m_Collection.Add(Value, Key)
+    End Property
+    
+    Public Property Set Item(ByVal Key As String, Value As Variant)
+        If m_Collection.Exists(Key) Then
+            m_Collection.Remove(Key)
+        End If
+        m_Collection.Add(Value, Key)
+    End Property
+    
+    Public Property Get Keys() As Variant
+        Return m_Collection.Keys
+    End Property
+    
+    [Enumerator]
+    Private Function _NewEnum() As Variant
+        Const DISP_NEWENUM As Long = -4
+        Return CallByDispId(m_Collection, DISP_NEWENUM, vbGet)
+    End Function
+    
+End Class

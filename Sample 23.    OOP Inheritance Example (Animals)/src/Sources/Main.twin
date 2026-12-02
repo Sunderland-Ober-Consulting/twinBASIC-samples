@@ -1,0 +1,39 @@
+' Example: Object-Oriented Inheritance in twinBASIC
+'
+' This example demonstrates the key features of twinBASIC's class inheritance system.
+'
+' The sample defines a small hierarchy of Animal classes:
+'     Animal  →  Dog  →  GuardDog
+'             →  Cat
+'
+' It illustrates how:
+'   • The "Inherits" statement allows a derived class to reuse and extend the functionality of its base class.
+'   • Fields and procedures declared as "Protected" are accessible to derived classes, but not to external code.
+'   • Methods in a base class can be declared "Overridable", allowing subclasses to provide new implementations.
+'   • Derived classes replace base implementations using the "Overrides" syntax.
+'   • Inherited events (e.g., Spoke) can be raised from base or derived classes and handled externally.
+'
+' The demonstration prints output to the Debug console showing polymorphic behavior,
+' including multi-level overrides (GuardDog overriding Dog's GetSound).
+'
+' Run `AnimalsDemoMod.DemoAnimals` to see the example in action.
+
+Module AnimalsDemoMod
+    Sub DemoAnimals()
+        Dim myDog As Dog = New Dog("Rex", #10-Feb-2019#, "Labrador")
+        Dim myGuardDog As GuardDog = New GuardDog("Rover", #01-Jun-2018#, "German Shepherd")
+        Dim myCat As Cat = New Cat("Misty", #20-Nov-2022#)
+        Dim watcher As AnimalWatcher = New AnimalWatcher(myDog, myCat)
+
+        Debug.Print myDog.Name & " age: " ; myDog.AgeYears()
+        myDog.Speak
+
+        Debug.Print myGuardDog.Name & " age: " ; myGuardDog.AgeYears()
+        myGuardDog.Speak
+        myGuardDog.OnDuty = False
+        myGuardDog.Speak
+
+        Debug.Print myCat.Name & " age: " ; myCat.AgeYears()
+        myCat.Speak
+    End Sub
+End Module

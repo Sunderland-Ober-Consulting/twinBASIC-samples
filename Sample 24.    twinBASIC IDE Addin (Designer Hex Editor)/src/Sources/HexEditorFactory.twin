@@ -1,0 +1,14 @@
+[COMCreatable(False)]
+Class HexEditorFactory
+    Implements DesignerFactory
+
+    Private Addin As HexEditorAddin
+
+    Public Sub New(ByVal Addin As HexEditorAddin)
+        Set Addin = Addin
+    End Sub
+
+    Private Function DesignerFactory_CreateDesigner() As Designer
+        Return New HexEditorDesigner(Addin)
+    End Function
+End Class

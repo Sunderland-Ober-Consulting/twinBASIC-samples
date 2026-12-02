@@ -1,0 +1,347 @@
+[COMCreatable(False)]
+Class HexEditorBuffer
+    Private Const HISTORY_MAX As Long = 128
+    Private mData() As Byte
+    Private mLength As Long
+    Private mSaved() As Byte
+    Private mSavedLength As Long
+    Private mUndo(0 To 127) As HexEditorHistoryAction
+    Private mRedo(0 To 127) As HexEditorHistoryAction
+    Private mUndoCount As Long
+    Private mRedoCount As Long
+
+    Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" ( _
+        ByVal destination As LongPtr, ByVal source As LongPtr, ByVal count As LongPtr)
+    Private Declare PtrSafe Function SafeArrayCreateVector Lib "oleaut32.dll" ( _
+        ByVal elementType As Integer, ByVal lowerBound As Long, _
+        ByVal count As Long) As LongPtr
+
+    Private Sub MakeEmptyByteArray(ByRef result() As Byte)
+        ' Erase alone leaves a NULL SAFEARRAY pointer.  The IDE's binary
+        ' SetFileData bridge needs an actual zero-element Byte SAFEARRAY when
+        ' deleting the final byte (as opposed to an uninitialized array).
+        ' VT_UI1 = 17. The result array takes ownership of the descriptor.
+        Dim descriptor As LongPtr
+        Erase result
+        descriptor = SafeArrayCreateVector(17, 0, 0)
+        If descriptor = 0 Then Err.Raise 7, "HexEditorBuffer", "Unable to allocate zero-byte SAFEARRAY"
+        PutMemPtr VarPtr(result), descriptor
+    End Sub
+
+    Public Property Get Length() As Long
+        Return mLength
+    End Property
+
+    Public Property Get UndoCount() As Long
+        Return mUndoCount
+    End Property
+
+    Public Property Get RedoCount() As Long
+        Return mRedoCount
+    End Property
+
+    Public Sub Load(ByRef bytes() As Byte)
+        Dim i As Long
+        mLength = ArrayCount(bytes)
+        If mLength = 0 Then
+            MakeEmptyByteArray mData
+        Else
+            mData = bytes
+        End If
+        SaveBaseline
+        ClearHistory
+    End Sub
+
+    Public Sub SaveBaseline()
+        mSavedLength = mLength
+        If mLength = 0 Then
+            MakeEmptyByteArray mSaved
+        Else
+            mSaved = mData
+        End If
+    End Sub
+
+    Public Function IsAtBaseline() As Boolean
+        Dim i As Long
+        If mLength <> mSavedLength Then Exit Function
+        For i = 0 To mLength - 1
+            If mData(i) <> mSaved(i) Then Exit Function
+        Next
+        Return True
+    End Function
+
+    Public Sub ExportData(ByRef result() As Byte, Optional ByVal preferSaved As Boolean = False)
+        If preferSaved And IsAtBaseline() Then
+            If mSavedLength = 0 Then
+                MakeEmptyByteArray result
+            Else
+                result = mSaved
+            End If
+        Else
+            If mLength = 0 Then
+                MakeEmptyByteArray result
+            Else
+                result = mData
+            End If
+        End If
+    End Sub
+
+    Public Function ByteAt(ByVal offset As Long) As Long
+        If offset < 0 Or offset >= mLength Then Return -1
+        Return CLng(mData(offset))
+    End Function
+
+    ' The highlight represents the net value at this offset relative to the
+    ' last saved document. It automatically clears on Undo and after Save.
+    ' Insertion/deletion shifts later offsets, which may also be highlighted.
+    Public Function IsByteDifferentFromSaved(ByVal at As Long) As Boolean
+        If at < 0 Or at >= mLength Then Exit Function
+        If at >= mSavedLength Then Return True
+        Return mData(at) <> mSaved(at)
+    End Function
+
+    Public Function MatchAt(ByVal at As Long, ByRef pattern() As Byte, ByVal count As Long) As Boolean
+        Dim i As Long
+        If at < 0 Or count < 0 Then Exit Function
+        If CDbl(at) + CDbl(count) > CDbl(mLength) Then Exit Function
+        For i = 0 To count - 1
+            If mData(at + i) <> pattern(i) Then Exit Function
+        Next
+        Return True
+    End Function
+
+    Public Function FindNext(ByRef pattern() As Byte, ByVal count As Long, ByVal startOffset As Long) As Long
+        Dim i As Long, j As Long, last As Long
+        FindNext = -1
+        If count <= 0 Or count > mLength Then Exit Function
+        If startOffset < 0 Then startOffset = 0
+        last = mLength - count
+        For i = startOffset To last
+            If mData(i) = pattern(0) Then
+                For j = 1 To count - 1
+                    If mData(i + j) <> pattern(j) Then Exit For
+                Next
+                If j = count Then
+                    FindNext = i
+                    Exit Function
+                End If
+            End If
+        Next
+    End Function
+
+    Public Function ExtractHex(ByVal at As Long, ByVal count As Long) As String
+        Dim i As Long, result As String
+        If at < 0 Or at > mLength Then Exit Function
+        If count < 0 Then Exit Function
+        If count > mLength - at Then count = mLength - at
+        ' Limit clipboard materialisation; selection can still span the file.
+        If count > 1048576 Then count = 1048576
+        If count = 0 Then Return ""
+        result = Space$(count * 3 - 1)
+        For i = 0 To count - 1
+            Mid$(result, i * 3 + 1, 2) = Right$("0" & Hex$(mData(at + i)), 2)
+        Next
+        Return result
+    End Function
+
+    Private Function ArrayCount(ByRef bytes() As Byte) As Long
+        On Error GoTo EmptyArray
+        Return UBound(bytes) - LBound(bytes) + 1
+EmptyArray:
+        Return 0
+    End Function
+
+    Private Sub ClearHistory()
+        Dim i As Long
+        For i = 0 To HISTORY_MAX - 1
+            Set mUndo(i) = Nothing
+            Set mRedo(i) = Nothing
+        Next
+        mUndoCount = 0
+        mRedoCount = 0
+    End Sub
+
+    Private Sub ClearRedo()
+        Dim i As Long
+        For i = 0 To mRedoCount - 1
+            Set mRedo(i) = Nothing
+        Next
+        mRedoCount = 0
+    End Sub
+
+    ' The internal splice supports in-place overwrite and variable-length edits.
+    ' It never records history itself; Undo and Redo can safely call it.
+    Private Sub Splice(ByVal at As Long, ByVal removeCount As Long, _
+                       ByRef inserted() As Byte, ByVal insertCount As Long)
+        Dim newLength As Long, work() As Byte, i As Long
+        newLength = mLength - removeCount + insertCount
+        If newLength = mLength Then
+            For i = 0 To insertCount - 1
+                mData(at + i) = inserted(i)
+            Next
+        ElseIf newLength = 0 Then
+            MakeEmptyByteArray mData
+        Else
+            ReDim work(0 To newLength - 1)
+            If at > 0 Then
+                CopyMemory VarPtr(work(0)), VarPtr(mData(0)), at
+            End If
+            If insertCount > 0 Then
+                CopyMemory VarPtr(work(at)), VarPtr(inserted(0)), insertCount
+            End If
+            If mLength - at - removeCount > 0 Then
+                CopyMemory VarPtr(work(at + insertCount)), _
+                           VarPtr(mData(at + removeCount)), mLength - at - removeCount
+            End If
+            mData = work
+        End If
+        mLength = newLength
+    End Sub
+
+    ' Returns False for invalid bounds, identical replacement or a size overflow.
+    ' groupID > 0 coalesces adjacent keyboard writes with the same group id.
+    Public Function Edit(ByVal at As Long, ByVal removeCount As Long, _
+                         ByRef inserted() As Byte, ByVal insertCount As Long, _
+                         ByVal cursorBefore As Long, ByVal cursorAfter As Long, _
+                         Optional ByVal groupID As Long = 0) As Boolean
+        Dim a As HexEditorHistoryAction, i As Long, same As Boolean
+        If at < 0 Or removeCount < 0 Or insertCount < 0 Then Exit Function
+        If at > mLength Or removeCount > mLength - at Then Exit Function
+        If CDbl(mLength) - removeCount + insertCount > 2147483600# Then Exit Function
+        If insertCount > ArrayCount(inserted) Then Exit Function
+        If removeCount = insertCount Then
+            same = True
+            For i = 0 To removeCount - 1
+                If mData(at + i) <> inserted(i) Then same = False: Exit For
+            Next
+            If same Then Exit Function
+        End If
+        Set a = New HexEditorHistoryAction
+        a.Offset = at
+        a.BeforeCount = removeCount
+        a.AfterCount = insertCount
+        a.CursorBefore = cursorBefore
+        a.CursorAfter = cursorAfter
+        a.GroupID = groupID
+        If removeCount > 0 Then
+            Dim original() As Byte
+            ReDim original(0 To removeCount - 1)
+            For i = 0 To removeCount - 1
+                original(i) = mData(at + i)
+            Next
+            a.SetBefore original
+        End If
+        If insertCount > 0 Then a.SetAfter inserted
+        Splice at, removeCount, inserted, insertCount
+        ClearRedo
+        If groupID > 0 And mUndoCount > 0 Then
+            Dim previous As HexEditorHistoryAction
+            Set previous = mUndo(mUndoCount - 1)
+            If previous.GroupID = groupID And _
+               previous.Offset + previous.AfterCount = at And _
+               ((previous.BeforeCount = previous.AfterCount And removeCount = insertCount) Or _
+                (previous.BeforeCount = 0 And removeCount = 0)) Then
+                Dim oldPart() As Byte, newPart() As Byte
+                If removeCount > 0 Then
+                    a.GetBefore oldPart
+                    previous.AppendBefore oldPart, removeCount
+                End If
+                If insertCount > 0 Then
+                    a.GetAfter newPart
+                    previous.AppendAfter newPart, insertCount
+                End If
+                previous.BeforeCount = previous.BeforeCount + removeCount
+                previous.AfterCount = previous.AfterCount + insertCount
+                previous.CursorAfter = cursorAfter
+                Edit = True
+                Exit Function
+            End If
+        End If
+        If mUndoCount = HISTORY_MAX Then
+            For i = 1 To HISTORY_MAX - 1
+                Set mUndo(i - 1) = mUndo(i)
+            Next
+            Set mUndo(HISTORY_MAX - 1) = Nothing
+            mUndoCount = HISTORY_MAX - 1
+        End If
+        Set mUndo(mUndoCount) = a
+        mUndoCount = mUndoCount + 1
+        Edit = True
+    End Function
+
+    ' Resolve the low hex digit against the already-committed high digit.
+    ' Instead of adding a second undo action for the same byte, amend the
+    ' latest typed range. Safe for both insertions and byte overwrites.
+    Public Function AmendLastTypedByte(ByVal at As Long, ByVal value As Byte, _
+                                       ByVal cursorAfter As Long, ByVal groupID As Long, _
+                                       ByRef changed As Boolean) As Boolean
+        Dim last As HexEditorHistoryAction
+        changed = False
+        If groupID <= 0 Or mUndoCount <= 0 Then Exit Function
+        If at < 0 Or at >= mLength Then Exit Function
+        Set last = mUndo(mUndoCount - 1)
+        If last.GroupID <> groupID Or last.AfterCount <= 0 Then Exit Function
+        If last.Offset + last.AfterCount - 1 <> at Then Exit Function
+        If mData(at) <> value Then
+            mData(at) = value
+            last.SetLastAfterByte value
+            ClearRedo
+            changed = True
+        End If
+        last.CursorAfter = cursorAfter
+        AmendLastTypedByte = True
+    End Function
+
+    ' Change any byte in the latest zero-filled EOF insertion, updating its
+    ' Undo/Redo after-image in place. Allows big-endian-looking left-to-right
+    ' typing on screen while preserving little-endian physical byte storage.
+    Public Function AmendLastInsertedByte(ByVal at As Long, ByVal value As Byte, _
+                                          ByVal groupID As Long, ByVal cursorAfter As Long, _
+                                          ByRef changed As Boolean) As Boolean
+        Dim last As HexEditorHistoryAction
+        changed = False
+        If groupID <= 0 Or mUndoCount <= 0 Then Exit Function
+        If at < 0 Or at >= mLength Then Exit Function
+        Set last = mUndo(mUndoCount - 1)
+        If last.GroupID <> groupID Or last.BeforeCount <> 0 Then Exit Function
+        If at < last.Offset Or at >= last.Offset + last.AfterCount Then Exit Function
+        If mData(at) <> value Then
+            mData(at) = value
+            last.SetAfterByte at - last.Offset, value
+            ClearRedo
+            changed = True
+        End If
+        last.CursorAfter = cursorAfter
+        AmendLastInsertedByte = True
+    End Function
+
+    Public Function Undo(ByRef newCursor As Long) As Boolean
+        Dim a As HexEditorHistoryAction
+        If mUndoCount <= 0 Then Exit Function
+        mUndoCount = mUndoCount - 1
+        Set a = mUndo(mUndoCount)
+        Set mUndo(mUndoCount) = Nothing
+        Dim beforeBytes() As Byte
+        If a.BeforeCount > 0 Then a.GetBefore beforeBytes
+        Splice a.Offset, a.AfterCount, beforeBytes, a.BeforeCount
+        Set mRedo(mRedoCount) = a
+        mRedoCount = mRedoCount + 1
+        newCursor = a.CursorBefore
+        Undo = True
+    End Function
+
+    Public Function Redo(ByRef newCursor As Long) As Boolean
+        Dim a As HexEditorHistoryAction
+        If mRedoCount <= 0 Then Exit Function
+        mRedoCount = mRedoCount - 1
+        Set a = mRedo(mRedoCount)
+        Set mRedo(mRedoCount) = Nothing
+        Dim afterBytes() As Byte
+        If a.AfterCount > 0 Then a.GetAfter afterBytes
+        Splice a.Offset, a.BeforeCount, afterBytes, a.AfterCount
+        Set mUndo(mUndoCount) = a
+        mUndoCount = mUndoCount + 1
+        newCursor = a.CursorAfter
+        Redo = True
+    End Function
+End Class

@@ -1,0 +1,125 @@
+Module Misc
+    ' twinBASIC Dictionary does not implement Scripting.Dictionary.Exists.
+    Public Function DataExplorerDictionaryHasKey(ByVal values As Dictionary, ByVal name As String) As Boolean
+        Dim key As Variant
+        For Each key In values.Keys
+            If CStr(key) = name Then Return True
+        Next
+        Return False
+    End Function
+
+    Public Function DataExplorerDictionaryKeyCount(ByVal values As Dictionary) As Long
+        If values Is Nothing Then Return 0
+        Dim key As Variant
+        Dim n As Long = 0
+        For Each key In values.Keys
+            n += 1
+        Next
+        Return n
+    End Function
+
+    ' Exact numerics travel as strings to avoid JavaScript IEEE-754 rounding.
+    Public Function IsDataExplorerExactNumeric(ByVal kind As ADODB.DataTypeEnum) As Boolean
+        Select Case kind
+            Case adBigInt, adUnsignedBigInt, adNumeric, adDecimal, adVarNumeric, adCurrency
+                Return True
+            Case Else
+                Return False
+        End Select
+    End Function
+
+    ' U+E000 transports newlines without relying on JsonConverter escape parsing.
+    ' At the database boundary all line breaks become Windows CRLF, which is
+    ' required for multiline Zoom and many Windows multiline controls.
+    Public Function IsDataExplorerTextField(ByVal kind As ADODB.DataTypeEnum) As Boolean
+        Select Case kind
+            Case adChar, adVarChar, adLongVarChar, adWChar, adVarWChar, adLongVarWChar, adBSTR, adGUID
+                Return True
+        End Select
+        Return False
+    End Function
+
+    Public Function DataExplorerTextToWire(ByVal value As String) As String
+        Dim output As String = ""
+        Dim i As Long = 1
+        While i <= Len(value)
+            Dim c As String = Mid$(value, i, 1)
+            If c = vbCr Or c = vbLf Then
+                If c = vbCr And i < Len(value) Then
+                    If Mid$(value, i + 1, 1) = vbLf Then i += 1
+                End If
+                output &= ChrW(&HE000&)
+            ElseIf c = ChrW(&HE000&) Or c = ChrW(&HE001&) Then
+                output &= ChrW(&HE001&) & c
+            Else
+                output &= c
+            End If
+            i += 1
+        Wend
+        Return output
+    End Function
+
+    Public Function DataExplorerBinaryLength(ByVal value As Variant) As Long
+        On Error GoTo BinarySizeError
+        If IsArray(value) Then Return UBound(value) - LBound(value) + 1
+        Return LenB(value)
+    BinarySizeError:
+        Return 0
+    End Function
+
+    Public Function GetTabulatorFieldType(FieldType As ADODB.DataTypeEnum) As String
+        Select Case FieldType
+            Case adTinyInt, adUnsignedTinyInt, adSmallInt, adUnsignedSmallInt, adInteger, adUnsignedInt, adSingle, adDouble
+                Return "number"
+            Case adBigInt, adUnsignedBigInt
+                Return "integer64"
+            Case adDecimal, adNumeric, adVarNumeric, adCurrency
+                Return "decimal"
+            Case adBoolean
+                Return "boolean"
+            Case adDate, adDBDate, adDBTime, adDBTimeStamp
+                Return "datetime"
+            Case adGUID
+                Return "guid"
+            Case adBinary, adVarBinary, adLongVarBinary
+                Return "binary"
+            Case Else
+                Return "string"
+        End Select
+    End Function
+
+    Public Function QuoteDataExplorerIdentifier(ByVal name As String, ByVal quote As String) As String
+        ' Accept schema-qualified table names; quote each component separately.
+        Dim bits() As String = Split(name, ".")
+        Dim i As Long
+        Dim result As String = ""
+        For i = LBound(bits) To UBound(bits)
+            If Len(result) Then result &= "."
+            If quote = "[" Then
+                result &= "[" & Replace(bits(i), "]", "]]") & "]"
+            Else
+                result &= quote & Replace(bits(i), quote, quote & quote) & quote
+            End If
+        Next
+        Return result
+    End Function
+
+    Public Function GetTableDefaultOrderBy(Connection As ADODB.Connection, ByVal TableName As String, ByVal quote As String) As String
+        Dim rsPK As ADODB.Recordset
+        Dim rs As New ADODB.Recordset
+        Dim orderBy As String
+
+        Set rsPK = Connection.OpenSchema(adSchemaPrimaryKeys)
+        Dim simpleName As String = TableName
+        If InStrRev(simpleName, ".") Then simpleName = Mid$(simpleName, InStrRev(simpleName, ".") + 1)
+        Do Until rsPK.EOF
+            If CStr(rsPK.Fields("TABLE_NAME").Value) = simpleName Then
+                If Len(orderBy) > 0 Then orderBy = orderBy & ", "
+                orderBy = orderBy & QuoteDataExplorerIdentifier(CStr(rsPK.Fields("COLUMN_NAME").Value), quote)
+            End If
+            rsPK.MoveNext
+        Loop
+        rsPK.Close
+        Return orderBy
+    End Function
+End Module

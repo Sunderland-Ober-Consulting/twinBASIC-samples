@@ -1,0 +1,178 @@
+' DiffComparePipeServer.twin
+' One immutable selection per server. The AddIn stages a replacement server
+' before retiring its predecessor. Pump is invoked by an IDE AddinTimer.
+[COMCreatable(False)]
+Class DiffComparePipeServer
+    Private mHandle As LongPtr
+    Private mEvent As LongPtr
+    Private mOverlapped As DC_OVERLAPPED
+    Private mState As Long    ' 0 stopped, 1 connecting, 2 sending, 3 awaiting ACK
+    Private mPending As Boolean
+    Private mStartedAt As LongLong
+    Private mLastRetryAt As LongLong
+    Private mLeaf As String
+    Private mBuffer() As Byte
+    Private mAck As Byte
+
+    Public Property Get IsListening() As Boolean
+        Return (mHandle <> 0 And mHandle <> DC_INVALID_HANDLE)
+    End Property
+
+    Public Sub Publish(ByVal filePath As String, ByVal sourceText As String, ByVal projectName As String)
+        StopServer
+        ' Packet construction happens before the endpoint becomes discoverable.
+        Dim selectionId As String = DCNewSelectionId()
+        mBuffer = DCPacket(filePath, projectName, sourceText, selectionId)
+        mLeaf = DCPipeLeaf(DCGetCurrentProcessId(), selectionId, projectName, filePath)
+        StartListening
+        If Not IsListening Then Err.Raise vbObjectError + 704, , "Unable to create private comparison pipe"
+    End Sub
+
+    Public Sub StopServer()
+        If mHandle <> 0 And mHandle <> DC_INVALID_HANDLE Then
+            If mPending Then DCDrainCancelled mHandle, mOverlapped
+            DCDisconnectNamedPipe mHandle
+            DCCloseHandle mHandle
+        End If
+        mHandle = 0
+        If mEvent <> 0 Then DCCloseHandle mEvent
+        mEvent = 0
+        mState = 0
+        mPending = False
+    End Sub
+
+    Private Sub StartListening()
+        If Len(mLeaf) = 0 Then Return
+        Dim attrs As DC_SECURITY_ATTRIBUTES
+        Dim securityDescriptor As LongPtr = 0
+        ' Fail closed: never create a pipe with the Windows default DACL.
+        If Not DCPrivatePipeSecurity(attrs, securityDescriptor) Then Return
+        Dim pipeName As String = DCPipePath(mLeaf)
+        mHandle = DCCreateNamedPipe(StrPtr(pipeName), _
+            DC_PIPE_ACCESS_DUPLEX Or DC_FILE_FLAG_OVERLAPPED, _
+            DC_PIPE_TYPE_BYTE Or DC_PIPE_WAIT Or DC_PIPE_REJECT_REMOTE_CLIENTS, _
+            1, 4096, 4096, 0, VarPtr(attrs))
+        DCLocalFree securityDescriptor
+        If mHandle = DC_INVALID_HANDLE Then
+            mHandle = 0
+            Return
+        End If
+        mEvent = DCCreateEvent(0, 1, 0, 0)
+        If mEvent = 0 Then
+            DCCloseHandle mHandle
+            mHandle = 0
+            Return
+        End If
+        mOverlapped.Internal = 0: mOverlapped.InternalHigh = 0
+        mOverlapped.Offset = 0: mOverlapped.OffsetHigh = 0
+        mOverlapped.hEvent = mEvent
+        mState = 1
+        Dim ok As Long = DCConnectNamedPipe(mHandle, mOverlapped)
+        If ok <> 0 Then
+            mPending = False
+            StartWriting
+        Else
+            Select Case DCGetLastError()
+                Case DC_ERROR_IO_PENDING
+                    mPending = True
+                Case DC_ERROR_PIPE_CONNECTED
+                    mPending = False
+                    StartWriting
+                Case Else
+                    StopServer
+            End Select
+        End If
+    End Sub
+
+    Private Sub PrepareOverlapped()
+        DCResetEvent mEvent
+        mOverlapped.Internal = 0: mOverlapped.InternalHigh = 0
+        mOverlapped.Offset = 0: mOverlapped.OffsetHigh = 0
+        mOverlapped.hEvent = mEvent
+    End Sub
+
+    Private Sub StartWriting()
+        mState = 2
+        mPending = False
+        mStartedAt = DCGetTickCount64()
+        PrepareOverlapped
+        Dim transferred As Long
+        Dim total As Long = UBound(mBuffer) + 1
+        Dim ok As Long = DCWriteFile(mHandle, VarPtr(mBuffer(0)), total, transferred, mOverlapped)
+        If ok <> 0 Then
+            If transferred = total Then
+                StartReadingAck
+            Else
+                Reopen
+            End If
+        ElseIf DCGetLastError() = DC_ERROR_IO_PENDING Then
+            mPending = True
+        Else
+            Reopen
+        End If
+    End Sub
+
+    Private Sub StartReadingAck()
+        mState = 3
+        mPending = False
+        mStartedAt = DCGetTickCount64()
+        PrepareOverlapped
+        mAck = 0
+        Dim transferred As Long
+        Dim ok As Long = DCReadFile(mHandle, VarPtr(mAck), 1, transferred, mOverlapped)
+        If ok <> 0 Then
+            Reopen
+        ElseIf DCGetLastError() = DC_ERROR_IO_PENDING Then
+            mPending = True
+        Else
+            Reopen
+        End If
+    End Sub
+
+    Private Sub Reopen()
+        StopServer
+        StartListening
+    End Sub
+
+    Public Sub Pump()
+        If mHandle = 0 Or mState = 0 Then
+            ' Recover from a temporary failure to recreate the endpoint.
+            If Len(mLeaf) And DCGetTickCount64() - mLastRetryAt >= 1000 Then
+                mLastRetryAt = DCGetTickCount64()
+                StartListening
+            End If
+            Return
+        End If
+        If Not mPending Then Return
+        ' Idle, unconnected servers can listen indefinitely. Connected clients
+        ' get a five-second bound on response delivery / ACK.
+        If mState >= 2 Then
+            If DCGetTickCount64() - mStartedAt >= DC_SERVER_DEADLINE_MS Then
+                Reopen
+                Return
+            End If
+        End If
+        Dim transferred As Long
+        If DCGetOverlappedResult(mHandle, mOverlapped, transferred, 0) <> 0 Then
+            mPending = False
+            Select Case mState
+                Case 1
+                    StartWriting
+                Case 2
+                    If transferred = UBound(mBuffer) + 1 Then
+                        StartReadingAck
+                    Else
+                        Reopen
+                    End If
+                Case 3
+                    Reopen
+            End Select
+        ElseIf DCGetLastError() <> DC_ERROR_IO_INCOMPLETE Then
+            Reopen
+        End If
+    End Sub
+
+    Private Sub Class_Terminate()
+        StopServer
+    End Sub
+End Class

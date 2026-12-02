@@ -1,0 +1,21 @@
+[COMCreatable(False)]
+Class HexEditorAddin
+    Implements AddIn
+
+    Public WithEvents Host As Host
+
+    Public Sub New(ByVal IDE As Host)
+        Set Me.Host = IDE
+    End Sub
+
+    Private Property Get AddIn_Name() As String
+        Return "Hex Editor"
+    End Property
+
+    Private Sub Host_OnProjectLoaded()
+        ' NOTE: setting IsDefault:=False means that a right-click 'Open with > Hex Editor' is required to launch it
+        Host.Designers.Register "Hex Editor", ".*", New HexEditorFactory(Me), IsDefault:=False, IconData:=HexFileTypeSvg()
+        Host.Designers.Register "Hex Editor", ".bin", New HexEditorFactory(Me), IsDefault:=True, IconData:=HexFileTypeSvg()
+        Host.Designers.Register "Hex Editor", ".dat", New HexEditorFactory(Me), IsDefault:=True, IconData:=HexFileTypeSvg()
+    End Sub
+End Class

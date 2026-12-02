@@ -1,0 +1,27 @@
+Module DiffCompareSvgIcons
+
+    ' FIXME move these into resources
+    
+    Public Function SelectIconSvg() As String
+        Return "<svg xmlns=""http://www.w3.org/2000/svg"" " & _
+            "width=""16"" height=""16"" viewBox=""0 0 24 24"" " & _
+            "fill=""none"" stroke=""black"" stroke-width=""1.7"" " & _
+            "stroke-linecap=""round"" stroke-linejoin=""round"">" & _
+            "<path d=""M5 3h10l4 4v14H5z""/>" & _
+            "<path d=""M15 3v4h4M8 11h7M8 15h5""/>" & _
+            "<path d=""M11 3v6l2-1.5L15 9V3""/>" & _
+            "</svg>"
+    End Function
+
+    Public Function CompareIconSvg() As String
+        Return "<svg xmlns=""http://www.w3.org/2000/svg"" " & _
+            "width=""16"" height=""16"" viewBox=""0 0 24 24"" " & _
+            "fill=""none"" stroke=""black"" stroke-width=""1.7"" " & _
+            "stroke-linecap=""round"" stroke-linejoin=""round"">" & _
+            "<rect x=""2"" y=""4"" width=""8"" height=""16"" rx=""1""/>" & _
+            "<rect x=""14"" y=""4"" width=""8"" height=""16"" rx=""1""/>" & _
+            "<path d=""M4 8h4M4 11h4M16 8h4M16 11h4M11 14h2M11 17h2""/>" & _
+            "</svg>"
+    End Function
+
+End Module

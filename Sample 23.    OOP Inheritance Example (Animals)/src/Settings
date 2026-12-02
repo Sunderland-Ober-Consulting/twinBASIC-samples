@@ -1,0 +1,23 @@
+{
+	"configuration.inherits": "Defaults",
+	"project.appTitle": "InheritanceExample1",
+	"project.buildPath": "${SourcePath}\\Build\\${ProjectName}_${Architecture}.${FileExtension}",
+	"project.buildType": "Standard EXE",
+	"project.description": "InheritanceExample1",
+	"project.dllRegisterLocalMachine": false,
+	"project.exportPathIsV2": true,
+	"project.id": "{EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA00}",
+	"project.largeAddressAware": true,
+	"project.name": "InheritanceExample1",
+	"project.optionExplicit": true,
+	"project.references": [],
+	"project.settingsVersion": 1,
+	"project.warnings": {
+		"errors": [],
+		"hints": [],
+		"ignored": [],
+		"info": [],
+		"warnings": []
+	},
+	"runtime.useUnicodeStandardLibrary": true
+}

@@ -1,0 +1,19 @@
+[COMCreatable(False)]
+Class IcoEditorAddin
+    Implements AddIn
+
+    Public WithEvents Host As Host
+
+    Public Sub New(ByVal IDE As Host)
+        Set Me.Host = IDE
+    End Sub
+
+    Private Property Get AddIn_Name() As String
+        Return "ICO Editor"
+    End Property
+
+    Private Sub Host_OnProjectLoaded()
+        Host.Designers.Register "ICO Designer", ".ico", New IcoEditorFactory(Me), IconData:=IcoFileTypeIconCss(), IsDefault:=True
+        Host.Designers.Register "ICO Designer", ".cur", New IcoEditorFactory(Me), IconData:=IcoFileTypeIconCss(), IsDefault:=True
+    End Sub
+End Class
