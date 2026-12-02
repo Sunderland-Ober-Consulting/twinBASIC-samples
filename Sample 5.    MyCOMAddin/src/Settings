@@ -1,0 +1,62 @@
+{
+	"configuration.inherits": "Defaults",
+	"project.appTitle": "MyCOMAddin project",
+	"project.buildPath": "${SourcePath}\\Build\\${ProjectName}_${Architecture}.${FileExtension}",
+	"project.buildType": "ActiveX DLL",
+	"project.description": "MyCOMAddin project",
+	"project.dllRegisterLocalMachine": false,
+	"project.exportPathIsV2": true,
+	"project.id": "{EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA00}",
+	"project.name": "MyCOMAddin",
+	"project.optionExplicit": true,
+	"project.references": [
+		{
+			"id": "{00020430-0000-0000-C000-000000000046}",
+			"lcid": 0,
+			"name": "OLE Automation",
+			"path32": "C:\\Windows\\SysWOW64\\stdole2.tlb",
+			"path64": "C:\\Windows\\System32\\stdole2.tlb",
+			"versionMajor": 2,
+			"versionMinor": 0
+		},
+		{
+			"id": "{AC0714F2-3D04-11D1-AE7D-00A0C90F26F4}",
+			"lcid": 0,
+			"name": "Microsoft Add-In Designer",
+			"path32": "C:\\Program Files (x86)\\Common Files\\Designer\\MSADDNDR.DLL",
+			"path64": "",
+			"versionMajor": 1,
+			"versionMinor": 0
+		},
+		{
+			"id": "{2DF8D04C-5BFA-101B-BDE5-00AA0044DE52}",
+			"lcid": 0,
+			"name": "Microsoft Office 16.0 Object Library",
+			"path32": "C:\\Program Files\\Microsoft Office\\root\\VFS\\ProgramFilesCommonX86\\Microsoft Shared\\Office16\\MSO.DLL",
+			"path64": "C:\\Program Files\\Microsoft Office\\Root\\VFS\\ProgramFilesCommonX64\\Microsoft Shared\\OFFICE16\\MSO.DLL",
+			"versionMajor": 2,
+			"versionMinor": 8
+		},
+		{
+			"hasBeenSplit": true,
+			"id": "{F50B82D0-DCAB-43FE-9631-11959D4A4728}",
+			"isCompilerPackage": true,
+			"licence": "MIT",
+			"name": "[COMPILER PACKAGE] WinNativeForms Package",
+			"path32": "",
+			"path64": "",
+			"publisher": "TWINBASIC-COMPILER",
+			"symbolId": "WinFormsPackage",
+			"versionBuild": 0,
+			"versionMajor": 0,
+			"versionMinor": 0,
+			"versionRevision": 31
+		}
+	],
+	"project.settingsVersion": 1,
+	"project.warnings": {
+		"errors": [],
+		"ignored": []
+	},
+	"runtime.useUnicodeStandardLibrary": true
+}

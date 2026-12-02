@@ -1,0 +1,24 @@
+[Description("")]
+[FormDesignerId("FC4D7AC2-4221-4DF6-A4C6-9E5F9152F84F")]
+Class Example_Slider
+
+	Sub New()
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	 
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+		With New Example_TextBox
+			.Show(vbModal)
+		End With
+	End Sub
+    
+    Private Sub Timer_Timer() Handles Timer.Timer
+        Me.MovingSlider.Value += 1
+    End Sub
+	
+End Class

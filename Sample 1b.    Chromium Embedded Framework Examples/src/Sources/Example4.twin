@@ -1,0 +1,65 @@
+[Description("")]
+[FormDesignerId("600536F4-96D8-45D6-8988-DBF4A4C52979")]
+[PredeclaredId]
+Class Example4
+
+    Private localPath As String
+ 
+    Public Sub New()
+    End Sub
+        
+    Private Sub btnClose_Click() Handles btnClose.Click
+        Me.Close
+    End Sub
+    
+    Private Sub WebView_Ready() Handles WebView.Ready
+        ' First make a folder named tbVirtualHostDemo in the users Documents folder...
+        localPath = GetSpecialFolder(KnownFolders_CSIDLs.CSIDL_MYDOCUMENTS)
+        localPath &= "\tbVirtualHostDemo"
+
+        CopyResourcesFolderContentsToLocalPath("MARKDOWNIT_DEMO", localPath)
+        
+        On Error GoTo 0
+        Me.WebView.SetVirtualHostNameToFolderMapping("markdown.example", localPath & "\")', wv2ResourceAllow)
+        Me.WebView.Navigate("https://markdown.example/index.html")
+    End Sub
+
+    Private Sub WebView_NavigationComplete(ByVal IsSuccess As Boolean, ByVal WebErrorStatus As Long)
+        If Me.WebView.DocumentURL = "https://markdown.example/index.html" Then
+            syncToMarkdown()
+        End If
+    End Sub
+    
+    Private Sub syncToMarkdown()
+        Dim html As String = Me.WebView.JsRun("markdownToHTML", txtMarkdown.Text)
+        
+        If OptionPreview.Value Then
+            Me.WebView.JsRunAsync("setDocumentHTML", html)
+        Else
+            Me.WebView.JsRunAsync("setDocumentText", html)
+        End If
+    End Sub
+    
+    Private Sub OptionPreview_Click()
+        syncToMarkdown()
+    End Sub
+    
+    Private Sub OptionHTML_Click()
+        syncToMarkdown()
+    End Sub
+    
+    Private Sub txtMarkdown_Change()
+        syncToMarkdown()
+    End Sub
+    
+    Private Sub WebView_NavigationStarting(ByVal Uri As String, ByVal IsUserInitiated As Boolean, ByVal IsRedirected As Boolean, ByVal RequestHeaders As Object, Cancel As Boolean)
+       If (Uri <> "about:blank") And (Uri <> "https://markdown.example/index.html") Then
+           MsgBox Uri, , "You clicked on a link:"
+           Cancel = True
+       End If
+    End Sub
+    
+    Private Sub btnDevTools_Click()
+        Me.WebView.OpenDevToolsWindow()
+    End Sub
+End Class

@@ -1,0 +1,25 @@
+[ClassId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+Class MyTestLibrary
+ 
+	' ---------------------------------------------------------------------------------------
+    ' For further instructions, please visit https://www.twinbasic.com/preview.html#sample3
+	' ---------------------------------------------------------------------------------------
+    
+	' The 'Build Type' of this project is set to ACTIVEX DLL in the project settings
+	' After building this project, the generated ActiveX DLL will be automatically registered
+	'  so that you can then reference the library in your favourite COM host, like Access VBA or Excel VBA
+
+	Public Function MultiplyByTen(ByVal A As Long) As Variant
+		Return A * 10
+	End Function
+
+	' You'll find the COM reference in the VBA References list under 'MyTestLibrary Project'
+	' From the VBA side you'd then do something like this:
+	'
+	'     Dim testObject As New MyTestLibrary
+	'     MsgBox testObject.MultiplyByTen(123456)
+	'
+	' PLEASE NOTE: make sure you create a DLL of the correct bitness to match your version of VBA
+	' (e.g. if you're using the 64-bit version of VBA, make sure you change the 'Active Build' in the twinBASIC panel to 'win64')
+	
+End Class

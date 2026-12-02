@@ -1,0 +1,18 @@
+[Description("")]
+[FormDesignerId("AF97842E-5361-491F-8B75-4A78E28DEABA")]
+Class Example_TextRendering
+
+	Sub New()
+	End Sub
+	 
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+        MsgBox "That's the end of the current example forms.  Have fun!"
+	End Sub
+	
+End Class

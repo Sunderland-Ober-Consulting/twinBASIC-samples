@@ -1,0 +1,38 @@
+[Description("")]
+[FormDesignerId("F18F9BF4-077F-41F3-9346-8BC9938E8F71")]
+[PredeclaredId]
+Class MainForm
+
+	Sub New()
+	End Sub
+    
+    Private Sub btnClose_Click() Handles btnClose.Click
+        Me.Close
+    End Sub
+     
+    Private Sub btnExample1_Click() Handles btnExample1.Click
+        With New Example1
+        	.Show(vbModal)
+        End With
+    End Sub
+    
+    Private Sub btnExample2_Click() Handles btnExample2.Click
+        With New Example2
+        	.Show(vbModal)
+        End With
+    End Sub
+    
+    Private Sub btnExample3_Click() Handles btnExample3.Click
+        With New Example3
+        	.Show(vbModal)
+        End With
+    End Sub
+    
+    Private Sub btnExample4_Click() Handles btnExample4.Click
+        With New Example4
+            .Show(vbModal)
+        End With
+    End Sub
+    
+
+End Class

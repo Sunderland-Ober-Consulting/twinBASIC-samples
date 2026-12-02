@@ -1,0 +1,20 @@
+[Description("")]
+[FormDesignerId("C09E37D9-E093-4910-8AD5-A92887EB19BC")]
+Class Example_TextBox
+
+	Sub New()
+	End Sub
+	 
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+		With New Example_TextRendering
+			.Show(vbModal)
+		End With
+	End Sub
+	
+End Class

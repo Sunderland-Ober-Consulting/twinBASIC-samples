@@ -1,0 +1,37 @@
+Module HelloWorldTest
+	Public Sub Main()
+		With New HelloWorld
+			.Show(vbModal)
+		End With
+	End Sub
+End Module
+	
+[Description("")]
+[FormDesignerId("09D95CE4-05A7-414E-AE85-4D2438ABA491")]
+Class HelloWorld
+ 
+	Sub New()
+		Me.UpdateTimerLabel()
+	End Sub
+	 
+	Private Sub UpdateTimerLabel()
+		Me.TimeLabel.Caption = Now()
+	End Sub
+	
+	Private Sub Timer_Timer() Handles OneSecondTimer.Timer
+		Me.UpdateTimerLabel()
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		 		
+		With New Example_Anchoring
+			.Show(vbModal)
+		End With
+	End Sub
+	
+End Class

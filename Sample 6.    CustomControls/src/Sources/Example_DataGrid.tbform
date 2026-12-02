@@ -1,0 +1,3821 @@
+[
+	{
+		"BackgroundFill": {
+			"ColorPoints": {
+				"Granularity": 100,
+				"Values": [
+					{
+						"Color": -16777063,
+						"PositionPercent": 0,
+						"_className": "FillColorPoint",
+						"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+					},
+					{
+						"Color": -7056629,
+						"PositionPercent": 100,
+						"_className": "FillColorPoint",
+						"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+					}
+				],
+				"_className": "FillColorPoints",
+				"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+			},
+			"Pattern": "tbGradientNorthToSouth",
+			"_className": "Fill",
+			"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+		},
+		"Caption": "DataGrid demonstration",
+		"FormDesignerId": "{DD5BC177-41E4-45F0-AE07-3202960DDA7A}",
+		"Height": 797,
+		"Left": 0,
+		"Name": "MyForm",
+		"Top": 0,
+		"Width": 795,
+		"WindowsOptions": {
+			"BorderStyle": "tbFixedSizable",
+			"ControlBox": true,
+			"MaximizeButton": true,
+			"MinimizeButton": true,
+			"ShowInTaskbar": true,
+			"StartUpPosition": "tbStartUpCenterScreen",
+			"WindowState": "tbNormal",
+			"_className": "WindowsFormOptions",
+			"_clsid": "{D3086FE1-A140-4DC6-85A3-03E8B94DC6E3}"
+		},
+		"_children": [
+			{
+				"Anchors": {
+					"Bottom": true,
+					"Left": true,
+					"Right": true,
+					"Top": true,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"CellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -1,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleLeft",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 10,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"ColumnHeaderOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -4408132,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbNormal",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Columns": [
+					{
+						"Caption": null,
+						"Width": 40,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "A",
+						"Width": 80,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "B",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "C",
+						"Width": 150,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "D",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "E",
+						"Width": 50,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "F",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "G",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "H",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "I",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "J",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "K",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "L",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "M",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "N",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "O",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "P",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Q",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "R",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "S",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "T",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "U",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "V",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "W",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "X",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Y",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Z",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					}
+				],
+				"Dock": "tbDockNone",
+				"HeaderRowHeight": 25,
+				"Height": 299,
+				"HorizontalLineOptions": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -6710887,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 1,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"HoverCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -793905,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleLeft",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 10,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Left": 18,
+				"MultiSelectCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -7829365,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleLeft",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 10,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Name": "GridControl1",
+				"ResizerBar": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": 1876797550,
+									"PositionPercent": 48.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 10,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"RowHeaderOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -4408132,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientWestToEast",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbNormal",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"RowHeight": 25,
+				"SelectedCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -8534893,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleLeft",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 10,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"SelectedCellX": 0,
+				"SelectedCellY": 0,
+				"SelectedFullColumnX": -1,
+				"SelectedFullRowY": -1,
+				"TabIndex": 0,
+				"TabStop": true,
+				"Top": 64,
+				"VerticalLineOptions": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -6710887,
+									"PositionPercent": 100,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 1,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"Visible": true,
+				"Width": 761,
+				"_className": "WaynesGrid",
+				"_clsid": "{E15BBCFB-5D1B-441D-A2B3-32997ED67EBA}"
+			},
+			{
+				"Anchors": {
+					"Bottom": false,
+					"Left": true,
+					"Right": false,
+					"Top": true,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"BackgroundFill": {
+					"ColorPoints": {
+						"Granularity": 100,
+						"Values": [],
+						"_className": "FillColorPoints",
+						"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+					},
+					"Pattern": "tbGradientNorthToSouth",
+					"_className": "Fill",
+					"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+				},
+				"Caption": "Supports mouse scrolling, column/row resizing, column/row header click, hover highlighting,",
+				"Dock": "tbDockNone",
+				"Height": 25,
+				"Left": 18,
+				"Name": "SubHeader1",
+				"TextRendering": {
+					"Alignment": "tbAlignMiddleLeft",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -1,
+									"PositionPercent": 38.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Font": {
+						"Italic": false,
+						"Size": 11,
+						"Strikeout": false,
+						"Underline": false,
+						"Weight": "tbBold",
+						"_className": "FontStyle",
+						"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+					},
+					"Outlines": [],
+					"OverflowMode": "tbAppendEllipsis",
+					"Padding": {
+						"Bottom": 0,
+						"Left": 0,
+						"Right": 0,
+						"Top": 0,
+						"_className": "Padding",
+						"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+					},
+					"_className": "TextRendering",
+					"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+				},
+				"Top": 10,
+				"Visible": true,
+				"Width": 749,
+				"_className": "WaynesLabel",
+				"_clsid": "{6C9EBA9F-C7D3-479A-9604-BB81AEF3C6E9}"
+			},
+			{
+				"Anchors": {
+					"Bottom": true,
+					"Left": true,
+					"Right": true,
+					"Top": false,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"CellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -2888999,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -3883842,
+									"PositionPercent": 100,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientWestToEast",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"ColumnHeaderOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 20,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 20,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -10727661,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -14846408,
+									"PositionPercent": 100,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthWestToSouthEast",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -10036737,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 15,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Columns": [
+					{
+						"Caption": "A",
+						"Width": 80,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "B",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "C",
+						"Width": 150,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "D",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "E",
+						"Width": 50,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "F",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "G",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "H",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "I",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "J",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "K",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "L",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "M",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "N",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "O",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "P",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Q",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "R",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "S",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "T",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "U",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "V",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "W",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "X",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Y",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					},
+					{
+						"Caption": "Z",
+						"Width": 100,
+						"_className": "Column",
+						"_clsid": "{8374D8F5-7C79-4406-8E35-0180D6880F72}"
+					}
+				],
+				"Dock": "tbDockNone",
+				"HeaderRowHeight": 40,
+				"Height": 281,
+				"HorizontalLineOptions": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -6710887,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 0,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"HoverCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -793905,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Left": 19,
+				"MultiSelectCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -7829365,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"Name": "GridControl2",
+				"ResizerBar": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": 1876797550,
+									"PositionPercent": 48.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 15,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"RowHeaderOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -2888999,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -3883842,
+									"PositionPercent": 100,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientWestToEast",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": 0,
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"RowHeight": 25,
+				"SelectedCellOptions": {
+					"Borders": {
+						"Elements": [],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 0,
+							"Shape": "tbCurve",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"Cursor": "vbDefault",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -10036737,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -9719050,
+									"PositionPercent": 99.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -16777216,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": true,
+							"Size": 8,
+							"Strikeout": false,
+							"Underline": true,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -723213,
+												"PositionPercent": 51,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "CellRenderingOptions",
+					"_clsid": "{4AD64B4E-BECB-45C5-84B3-15A46D41097F}"
+				},
+				"SelectedCellX": 0,
+				"SelectedCellY": 0,
+				"SelectedFullColumnX": -1,
+				"SelectedFullRowY": -1,
+				"TabIndex": 1,
+				"TabStop": true,
+				"Top": 421,
+				"VerticalLineOptions": {
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": 0,
+									"PositionPercent": 100,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"StrokeSize": 13,
+					"_className": "Line",
+					"_clsid": "{54EF9F6E-95F5-46AC-B3C3-8D91B891B440}"
+				},
+				"Visible": true,
+				"Width": 761,
+				"_className": "WaynesGrid",
+				"_clsid": "{E15BBCFB-5D1B-441D-A2B3-32997ED67EBA}"
+			},
+			{
+				"Anchors": {
+					"Bottom": true,
+					"Left": true,
+					"Right": false,
+					"Top": false,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"BackgroundFill": {
+					"ColorPoints": {
+						"Granularity": 100,
+						"Values": [],
+						"_className": "FillColorPoints",
+						"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+					},
+					"Pattern": "tbGradientNorthToSouth",
+					"_className": "Fill",
+					"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+				},
+				"Caption": "This is the same Grid control just configured a bit differently! (and the columns are still resizable)",
+				"Dock": "tbDockNone",
+				"Height": 25,
+				"Left": 20,
+				"Name": "SubHeader2",
+				"TextRendering": {
+					"Alignment": "tbAlignMiddleLeft",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -1,
+									"PositionPercent": 38.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Font": {
+						"Italic": false,
+						"Size": 11,
+						"Strikeout": false,
+						"Underline": false,
+						"Weight": "tbBold",
+						"_className": "FontStyle",
+						"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+					},
+					"Outlines": [],
+					"OverflowMode": "tbAppendEllipsis",
+					"Padding": {
+						"Bottom": 0,
+						"Left": 0,
+						"Right": 0,
+						"Top": 0,
+						"_className": "Padding",
+						"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+					},
+					"_className": "TextRendering",
+					"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+				},
+				"Top": 385,
+				"Visible": true,
+				"Width": 749,
+				"_className": "WaynesLabel",
+				"_clsid": "{6C9EBA9F-C7D3-479A-9604-BB81AEF3C6E9}"
+			},
+			{
+				"Anchors": {
+					"Bottom": false,
+					"Left": true,
+					"Right": false,
+					"Top": true,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"BackgroundFill": {
+					"ColorPoints": {
+						"Granularity": 100,
+						"Values": [],
+						"_className": "FillColorPoints",
+						"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+					},
+					"Pattern": "tbGradientNorthToSouth",
+					"_className": "Fill",
+					"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+				},
+				"Caption": "arrow key navigation, tabbing (forwards and back)",
+				"Dock": "tbDockNone",
+				"Height": 25,
+				"Left": 58,
+				"Name": "Control1",
+				"TextRendering": {
+					"Alignment": "tbAlignMiddleLeft",
+					"Fill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -1,
+									"PositionPercent": 38.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Font": {
+						"Italic": false,
+						"Size": 11,
+						"Strikeout": false,
+						"Underline": false,
+						"Weight": "tbBold",
+						"_className": "FontStyle",
+						"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+					},
+					"Outlines": [],
+					"OverflowMode": "tbAppendEllipsis",
+					"Padding": {
+						"Bottom": 0,
+						"Left": 0,
+						"Right": 0,
+						"Top": 0,
+						"_className": "Padding",
+						"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+					},
+					"_className": "TextRendering",
+					"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+				},
+				"Top": 31,
+				"Visible": true,
+				"Width": 707,
+				"_className": "WaynesLabel",
+				"_clsid": "{6C9EBA9F-C7D3-479A-9604-BB81AEF3C6E9}"
+			},
+			{
+				"Anchors": {
+					"Bottom": true,
+					"Left": false,
+					"Right": false,
+					"Top": false,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"Caption": "NEXT",
+				"Dock": "tbDockNone",
+				"FocusedState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -13450511,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10036737,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -9719050,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -13450511,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -10790053,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"Height": 63,
+				"HoverState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -10036737,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -6691329,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -6501383,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10036737,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -402653185,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -923931155,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1275790860,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -792739905,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -604637451,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -637994766,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -10790053,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"Left": 180,
+				"Name": "NextButton",
+				"NormalState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -13450511,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10036737,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -9719050,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -13450511,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -10790053,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"PressedState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -13450511,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10036737,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -9719050,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -13450511,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -10790053,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"TabIndex": 2,
+				"TabStop": true,
+				"Top": 719,
+				"Visible": true,
+				"Width": 198,
+				"_className": "WaynesButton",
+				"_clsid": "{D15BBCFB-5D1B-441D-A2B3-32997ED67EBA}"
+			},
+			{
+				"Anchors": {
+					"Bottom": true,
+					"Left": false,
+					"Right": false,
+					"Top": false,
+					"_className": "Anchors",
+					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
+				},
+				"Caption": "CLOSE",
+				"Dock": "tbDockNone",
+				"FocusedState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -16777012,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -11645202,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777063,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777012,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -1,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"Height": 63,
+				"HoverState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -10066208,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10592529,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777012,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -10066208,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -1,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"Left": 402,
+				"Name": "CloseButton",
+				"NormalState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -16777012,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -11645202,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777063,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777012,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -1,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"PressedState": {
+					"BackgroundFill": {
+						"ColorPoints": {
+							"Granularity": 100,
+							"Values": [
+								{
+									"Color": -16777012,
+									"PositionPercent": 0,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -11645202,
+									"PositionPercent": 30.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777063,
+									"PositionPercent": 68.3333333333333,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								},
+								{
+									"Color": -16777012,
+									"PositionPercent": 98.6666666666667,
+									"_className": "FillColorPoint",
+									"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+								}
+							],
+							"_className": "FillColorPoints",
+							"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+						},
+						"Pattern": "tbGradientNorthToSouth",
+						"_className": "Fill",
+						"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+					},
+					"Borders": {
+						"Elements": [
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": true,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -788529153,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1494356499,
+												"PositionPercent": 21.6666666666666,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1879770380,
+												"PositionPercent": 41.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1346388033,
+												"PositionPercent": 59.6666666666667,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1091242252,
+												"PositionPercent": 80.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											},
+											{
+												"Color": -1342637838,
+												"PositionPercent": 98.3333333333333,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthEastToSouthWest",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 8,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							},
+							{
+								"BlendWithBackgroundFill": false,
+								"Fill": {
+									"ColorPoints": {
+										"Granularity": 100,
+										"Values": [
+											{
+												"Color": -16777216,
+												"PositionPercent": 0,
+												"_className": "FillColorPoint",
+												"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+											}
+										],
+										"_className": "FillColorPoints",
+										"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+									},
+									"Pattern": "tbGradientNorthToSouth",
+									"_className": "Fill",
+									"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+								},
+								"StrokeSize": 2,
+								"_className": "Border",
+								"_clsid": "{0289410C-AE3C-495F-B942-6CACDF564DBC}"
+							}
+						],
+						"_className": "Borders",
+						"_clsid": "{09E618F5-89B6-4FCD-9B09-FF230ACC4964}"
+					},
+					"Corners": {
+						"BottomLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"BottomRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopLeft": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"TopRight": {
+							"Radius": 50,
+							"Shape": "tbNotched",
+							"_className": "Corner",
+							"_clsid": "{61AE2707-ECE0-4CF5-9B6C-5A1986B0EAD7}"
+						},
+						"_className": "Corners",
+						"_clsid": "{06846333-3C91-4930-841A-B51258751511}"
+					},
+					"TextRendering": {
+						"Alignment": "tbAlignMiddleCenter",
+						"Fill": {
+							"ColorPoints": {
+								"Granularity": 100,
+								"Values": [
+									{
+										"Color": -1,
+										"PositionPercent": 0,
+										"_className": "FillColorPoint",
+										"_clsid": "{089D4C70-CF05-432E-ADFF-8E72CD22FFA8}"
+									}
+								],
+								"_className": "FillColorPoints",
+								"_clsid": "{DE27CE92-3E3D-4738-8688-CFB118F87D88}"
+							},
+							"Pattern": "tbGradientNorthToSouth",
+							"_className": "Fill",
+							"_clsid": "{CA65F55C-1A19-4003-A6F9-D89A7D84F5EA}"
+						},
+						"Font": {
+							"Italic": false,
+							"Size": 13,
+							"Strikeout": false,
+							"Underline": false,
+							"Weight": "tbBold",
+							"_className": "FontStyle",
+							"_clsid": "{973877C8-8EFD-4125-9E9C-CE666A1D8B7A}"
+						},
+						"Outlines": [],
+						"OverflowMode": "tbAppendEllipsis",
+						"Padding": {
+							"Bottom": 0,
+							"Left": 0,
+							"Right": 0,
+							"Top": 0,
+							"_className": "Padding",
+							"_clsid": "{9D185DD0-832C-47A8-A868-E7D9CC2D5168}"
+						},
+						"_className": "TextRendering",
+						"_clsid": "{B92C1C15-9013-40AD-A62D-6002D4F98633}"
+					},
+					"_className": "WaynesButtonState",
+					"_clsid": "{2ED9CE43-E77E-4EAC-BB8E-A51E0FAB2D00}"
+				},
+				"TabIndex": 3,
+				"TabStop": true,
+				"Top": 719,
+				"Visible": true,
+				"Width": 198,
+				"_className": "WaynesButton",
+				"_clsid": "{D15BBCFB-5D1B-441D-A2B3-32997ED67EBA}"
+			}
+		],
+		"_className": "WaynesForm",
+		"_clsid": "{18C42F40-B03D-474E-B99E-7853A314E664}"
+	}
+]

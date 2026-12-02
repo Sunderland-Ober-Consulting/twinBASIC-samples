@@ -1,0 +1,20 @@
+[Description("")]
+[FormDesignerId("797EDDE1-23F0-467B-A442-9B3AD4F8C41D")]
+Class Example_BordersAndCorners
+
+	Sub New()
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+		With New Example_Buttons
+			.Show(vbModal)
+		End With
+	End Sub
+	
+End Class

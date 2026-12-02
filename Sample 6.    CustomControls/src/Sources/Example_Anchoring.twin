@@ -1,0 +1,20 @@
+[Description("")]
+[FormDesignerId("DB0C752D-7B3B-4317-85D9-875A8756D90D")]
+Class Example_Anchoring
+
+	Sub New()
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+		With New Example_BordersAndCorners
+			.Show(vbModal)
+		End With
+	End Sub
+	
+End Class

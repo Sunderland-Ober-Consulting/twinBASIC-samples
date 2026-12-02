@@ -1,0 +1,34 @@
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+[ClassId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA00")]
+[InterfaceId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA02")]
+[EventInterfaceId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA03")]
+Public Class myToolWindow
+
+    Public myAddIn As myAddIn
+
+    Private Sub Timer1_Timer() Handles Timer1.Timer
+        On Error GoTo ErrorHandler
+            Me.lblActiveProject.Caption = "Active Project: " & myAddIn.GetVBE().ActiveVBProject.Name
+            Exit Sub
+        
+        ErrorHandler:
+            Me.lblActiveProject.Caption = "Active Project: {Unknown}"
+    End Sub
+        
+    Private Sub HelloWorld_Click() Handles HelloWorld.Click
+        MsgBox "Hello world from tB!"
+    End Sub
+    
+    Property Get ClientWidth() As Long
+        Return UserControl.ScaleWidth           ' UserControl ScaleMode is set to vbPixels
+    End Property
+    
+    Property Get ClientHeight() As Long
+        Return UserControl.ScaleHeight          ' UserControl ScaleMode is set to vbPixels
+    End Property
+    
+    Property Get hWnd() As LongPtr
+        Return UserControl.hWnd
+    End Property
+            
+End Class

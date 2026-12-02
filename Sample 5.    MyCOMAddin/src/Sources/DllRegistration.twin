@@ -1,0 +1,55 @@
+Module DllRegistration
+    
+    Const AddinProjectName As String = VBA.Compilation.CurrentProjectName
+    Const AddinQualifiedClassName As String = GetDeclaredTypeProgId(Of MyCOMAddin.MyCOMAddin)
+    Const RootRegistryFolder_ACCESS As String = "HKCU\SOFTWARE\Microsoft\Office\Access\Addins\" & AddinQualifiedClassName & "\"
+    Const RootRegistryFolder_EXCEL As String = "HKCU\SOFTWARE\Microsoft\Office\Excel\Addins\" & AddinQualifiedClassName & "\"
+
+    Public Function DllRegisterServer() As Boolean
+    
+        On Error GoTo RegError
+        
+        Dim wscript As Object = CreateObject("wscript.shell")
+        
+        ' For this demo we register both as an ACCESS addin, and an EXCEL addin
+        wscript.RegWrite RootRegistryFolder_ACCESS & "FriendlyName", AddinProjectName, "REG_SZ"
+        wscript.RegWrite RootRegistryFolder_ACCESS & "Description", AddinProjectName, "REG_SZ"
+        wscript.RegWrite RootRegistryFolder_ACCESS & "LoadBehavior", 3, "REG_DWORD"
+        
+        wscript.RegWrite RootRegistryFolder_EXCEL & "FriendlyName", AddinProjectName, "REG_SZ"
+        wscript.RegWrite RootRegistryFolder_EXCEL & "Description", AddinProjectName, "REG_SZ"
+        wscript.RegWrite RootRegistryFolder_EXCEL & "LoadBehavior", 3, "REG_DWORD"
+
+        Return True
+        
+    RegError:
+        MsgBox "DllRegisterServer -- An error occured trying to write to the system registry:" & vbCrLf & _
+                Err.Description & " (" & Hex(Err.Number) & ")"
+        Return False
+        
+    End Function
+ 
+    Public Function DllUnregisterServer() As Boolean
+        
+        On Error GoTo RegError
+        Dim wscript As Object = CreateObject("wscript.shell")
+        wscript.RegDelete RootRegistryFolder_ACCESS & "FriendlyName"
+        wscript.RegDelete RootRegistryFolder_ACCESS & "Description"
+        wscript.RegDelete RootRegistryFolder_ACCESS & "LoadBehavior"
+        wscript.RegDelete RootRegistryFolder_ACCESS
+
+        wscript.RegDelete RootRegistryFolder_EXCEL & "FriendlyName"
+        wscript.RegDelete RootRegistryFolder_EXCEL & "Description"
+        wscript.RegDelete RootRegistryFolder_EXCEL & "LoadBehavior"
+        wscript.RegDelete RootRegistryFolder_EXCEL
+
+        Return True
+        
+    RegError:
+        MsgBox "DllUnregisterServer -- An error occured trying to delete from the system registry:" & vbCrLf & _
+                Err.Description & " (" & Hex(Err.Number) & ")"
+        Return False
+        
+    End Function
+
+End Module

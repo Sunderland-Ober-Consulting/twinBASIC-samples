@@ -1,0 +1,8 @@
+[ClassId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+Class HelloWorldClass
+    
+    Public Sub Show()
+        MsgBox "Hello world!"
+    End Sub
+    
+End Class

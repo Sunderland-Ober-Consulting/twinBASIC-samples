@@ -1,0 +1,20 @@
+[Description("")]
+[FormDesignerId("1C88C19B-7C70-4118-803D-5531AE711484")]
+Class Example_Buttons
+
+	Sub New()
+	End Sub
+	
+	Private Sub CloseButton_Click() Handles CloseButton.Click
+		Me.Close
+	End Sub
+	
+	Private Sub NextButton_Click() Handles NextButton.Click
+		Me.Close
+		
+		With New Example_DataGrid
+			.Show(vbModal)
+		End With
+	End Sub
+	
+End Class

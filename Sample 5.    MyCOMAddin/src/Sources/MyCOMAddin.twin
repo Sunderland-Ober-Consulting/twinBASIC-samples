@@ -1,0 +1,110 @@
+[ClassId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+Class MyCOMAddin
+ 
+ 	' ---------------------------------------------------------------------------------------
+    ' For further instructions, please visit https://www.twinbasic.com/preview.html#sample5
+	' ---------------------------------------------------------------------------------------
+
+	Implements IDTExtensibility2
+ 
+	/*
+		PLEASE NOTE: make sure you create a DLL of the correct bitness to match your version of VBA
+		(e.g. if you're using the 64-bit version of VBA, make sure you change the 'Active Build' in the twinBASIC panel to 'win64')
+	*/
+	
+	[WithDispatchForwarding]
+	Implements IRibbonExtensibility
+	
+	/* 
+		The [WithDispatchForwarding] attribute seen above is needed so that late-bound calls
+		on the IRibbonExtensibility interface get routed to our MyCOMAddin default interface.
+		Without it, events like OnHelloWorldClicked (defined below) will not fire.
+	*/
+	
+	Private applicationObject As Object ' Excel.Application, late-bound, but you can add a project reference if you wish
+   
+    /* 
+		Firstly we implement the IDTExtensibility2 interface members
+		We don't do anything particularly interesting here, except for taking a reference
+		to the Application object provided to us in the OnConnection event
+	*/
+	Sub OnConnection(ByVal Application As Object, _
+							ByVal ConnectMode As ext_ConnectMode, _
+							ByVal AddInInst As Object, _
+							ByRef custom As Variant()) _
+		Implements IDTExtensibility2.OnConnection
+		
+		'MsgBox "MyCOMAddin.OnConnection"
+		Set applicationObject = Application
+	End Sub
+	
+	Sub OnDisconnection(ByVal RemoveMode As ext_DisconnectMode, _
+						ByRef custom As Variant()) _
+		Implements IDTExtensibility2.OnDisconnection
+		
+		'MsgBox "MyCOMAddin.OnDisconnection"
+	End Sub
+	
+	Sub OnAddInsUpdate(ByRef custom As Variant()) _
+		Implements IDTExtensibility2.OnAddInsUpdate
+		
+		'MsgBox "MyCOMAddin.OnAddInsUpdate"
+	End Sub
+	
+	Sub OnStartupComplete(ByRef custom As Variant()) _
+		Implements IDTExtensibility2.OnStartupComplete
+		
+		'MsgBox "MyCOMAddin.OnStartupComplete"
+	End Sub
+	
+	Sub OnBeginShutdown(ByRef custom As Variant()) _
+		Implements IDTExtensibility2.OnBeginShutdown
+		
+		'MsgBox "MyCOMAddin.OnBeginShutdown"
+	End Sub
+	
+	/* 
+		Next we implement IRibbonExtensibility.GetCustomUI which lets us provide
+		a ribbon XML string to the host
+	*/
+	Private Function GetCustomUI(ByVal RibbonID As String) As String _
+		Implements IRibbonExtensibility.GetCustomUI
+
+		Dim strXML As String
+		strXML &= "<customUI xmlns=""http://schemas.microsoft.com/office/2006/01/customui"">" & vbCrLf
+		strXML &= "  <ribbon startFromScratch=""false"">" & vbCrLf
+		strXML &= "    <tabs>" & vbCrLf
+		strXML &= "      <tab id=""tabTest"" label=""twinBASIC Test"">" & vbCrLf
+		strXML &= "        <group id=""grpTwin1"" label=""Hello Group"">" & vbCrLf
+		strXML &= "          <button id=""btnHello"" size=""large"" label=""Hello World"" getImage=""OnGetHelloWorldButtonImage"" onAction=""OnHelloWorldClicked""/>" & vbCrLf
+		strXML &= "        </group>" & vbCrLf
+		strXML &= "      </tab>" & vbCrLf
+		strXML &= "    </tabs>" & vbCrLf
+		strXML &= "  </ribbon>" & vbCrLf
+		strXML &= "</customUI>" & vbCrLf
+		
+		Return strXML
+	End Function
+	
+	/* 
+		The XML we provided for the ribbon has a button with an onAction property of 'OnHelloWorldClicked'
+		When clicked, that will trigger our event...
+	*/
+	Public Sub OnHelloWorldClicked(Control As IRibbonControl)
+		MsgBox "Hello world, from twinBASIC!" & vbCrLf & _
+					"(via " & applicationObject.Name & ")"
+		
+		' Here we can use applicationObject (Excel.Application object, or Access.Application etc) 
+		'  to interact with the host instance.
+	End Sub
+	
+	/* 
+		The XML we provided for the ribbon has a button with a getImage property of 'OnGetHelloWorldButtonImage'
+		The host will call this routine to obtain an image to display for the ribbon button...
+		We have included twinBASIC_icon.bmp (a 24-bit bitmap image) in the Resources\BITMAP\ folder which you can see in the VS code project folder explorer on the left
+	*/
+	Public Function OnGetHelloWorldButtonImage(Control As IRibbonControl) As IPictureDisp
+		Return LoadResPicture("twinBASIC_icon.bmp", vbResBitmap)
+	End Function
+ 	
+End Class
