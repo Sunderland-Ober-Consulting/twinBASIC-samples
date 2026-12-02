@@ -1,0 +1,155 @@
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+[PredeclaredId]
+Class Example1
+
+    Public Sub New()
+    End Sub
+    
+    Private Sub LogEvent(eventName As String, ParamArray Args() As Variant)
+        Me.lstEventLog.AddItem(Format(Now, "hh:nn:ss ") & eventName & " " & Join(Args, ", "))
+        Me.lstEventLog.ListIndex = Me.lstEventLog.NewIndex
+    End Sub
+
+    Private Sub btnBack_Click() Handles btnBack.Click
+        Me.WebView.GoBack()
+    End Sub
+
+    Private Sub btnForward_Click() Handles btnForward.Click
+        Me.WebView.GoForward()
+    End Sub
+
+    Private Sub btnRefresh_Click() Handles btnRefresh.Click
+        Me.WebView.Reload()
+    End Sub
+
+    Private Sub btnZoomIn_Click() Handles btnZoomIn.Click
+        If Me.WebView.ZoomFactor = 0 Then Me.WebView.ZoomFactor = 1
+        On Error Resume Next
+        Me.WebView.ZoomFactor *= 1.1
+    End Sub
+    
+    Private Sub btnZoomOut_Click() Handles btnZoomOut.Click
+        If Me.WebView.ZoomFactor = 0 Then Me.WebView.ZoomFactor = 1
+        On Error Resume Next
+        Me.WebView.ZoomFactor /= 1.1
+    End Sub
+    
+    Private Sub btnPDF_Click() Handles btnPDF.Click
+        Dim outputPath As String = GetSpecialFolder(KnownFolders_CSIDLs.CSIDL_MYDOCUMENTS)
+        outputPath &= "\tbWebViewDemo.pdf"
+        Me.WebView.PrintToPdf(outputPath)
+        MsgBox("PDF created: " & outputPath)
+    End Sub
+    
+    Private Sub btnDevTools_Click() Handles btnDevTools.Click
+        Me.WebView.OpenDevToolsWindow()
+    End Sub
+    
+    Private Sub btnTaskMgr_Click() Handles btnTaskMgr.Click
+        Me.WebView.OpenTaskManagerWindow()
+    End Sub
+
+    Private Sub SyncBackForwardsButtons()
+    	Me.btnBack.Enabled = Me.WebView.CanGoBack
+    	Me.btnForward.Enabled = Me.WebView.CanGoForward
+    End Sub
+        
+    Private Sub URL_KeyDown(KeyCode As Integer, Shift As Integer) Handles AddressBar.KeyDown
+        If KeyCode = 13 Then
+        	Me.WebView.Navigate(AddressBar.Text)
+            Me.SyncBackForwardsButtons
+        End If
+    End Sub
+
+    Private Sub WebView_SourceChanged(ByVal IsNewDocument As Boolean) Handles WebView.SourceChanged
+        LogEvent("WebView.SourceChanged", Me.WebView.DocumentURL)
+        Me.AddressBar.Text = Me.WebView.DocumentURL
+    End Sub
+
+    Private Sub WebView_DocumentTitleChanged() Handles WebView.DocumentTitleChanged
+        LogEvent("WebView.DocumentTitleChanged", "DocumentTitle:'" & Me.WebView.DocumentTitle & "'")
+        Me.Caption = Me.WebView.DocumentTitle
+    End Sub
+    
+    Private Sub btnClose_Click() Handles btnClose.Click
+        Me.Close
+    End Sub
+    
+    Private Sub WebView_AcceleratorKeyPressed(KeyState As wv2KeyEventKind, ByVal IsExtendedKey As Boolean, ByVal WasKeyDown As Boolean, ByVal IsKeyReleased As Boolean, ByVal IsMenuKeyDown As Boolean, ByVal RepeatCount As Long, ByVal ScanCode As Long, IsHandled As Boolean) Handles WebView.AcceleratorKeyPressed
+        LogEvent("WebView.AcceleratorKeyPressed", "ScanCode:" & ScanCode)
+    End Sub
+    
+    Private Sub WebView_NavigationStarting(ByVal Uri As String, ByVal IsUserInitiated As Boolean, ByVal IsRedirected As Boolean, ByVal RequestHeaders As WebView2RequestHeaders, Cancel As Boolean)
+        LogEvent("WebView.NavigationStarting", "Uri:" & Uri, "IsUserInitiated:" & IsUserInitiated, "IsRedirected:" & IsRedirected, "Cancel:" & Cancel)
+    End Sub
+    
+    Private Sub WebView_NavigationComplete(ByVal IsSuccess As Boolean, ByVal WebErrorStatus As Long) Handles WebView.NavigationComplete
+        LogEvent("WebView.NavigationComplete", "IsSuccess:" & IsSuccess, "WebErrorStatus:" & WebErrorStatus)
+        Me.SyncBackForwardsButtons
+    End Sub
+    
+    Private Sub WebView_Error(ByVal code As Long, ByVal msg As String) Handles WebView.Error
+        LogEvent("WebView.Error", "code:" & code, "msg:" & msg)
+    End Sub
+    
+    Private Sub WebView_PermissionRequested(ByVal IsUserInitiated As Boolean, State As wv2PermissionState, ByVal Uri As String, ByVal PermissionKind As wv2PermissionKind) Handles WebView.PermissionRequested
+        LogEvent("WebView.PermissionRequested", "IsUserInitiated:" & IsUserInitiated, "PermissionKind:" & PermissionKind)
+    End Sub
+    
+    Private Sub WebView_WebResourceRequested(ByVal Request As WebView2Request, ByVal Response As WebView2Response) Handles WebView.WebResourceRequested
+        LogEvent("WebView.WebResourceRequested", "Request:" & Request.Uri)
+    End Sub
+    
+    Private Sub WebView_ProcessFailed(ByVal Kind As wv2ProcessFailedKind) Handles WebView.ProcessFailed
+        LogEvent("WebView.ProcessFailed", "Kind:" & Kind)
+    End Sub
+    
+    Private Sub WebView_ScriptDialogOpening(ByVal ScriptDialogKind As wv2ScriptDialogKind, Accept As Boolean, ByVal ResultText As String, ByVal URI As String, ByVal Message As String, ByVal DefaultText As String) Handles WebView.ScriptDialogOpening
+        LogEvent("WebView.ScriptDialogOpening", "ScriptDialogKind:" & ScriptDialogKind, "Message:" & Message)
+    End Sub
+    
+    Private Sub WebView_UserContextMenu(X As Single, Y As Single) Handles WebView.UserContextMenu
+        LogEvent("WebView.UserContextMenu", "X:" & X, "Y:" & Y)
+    End Sub
+    
+    Private Sub WebView_DOMContentLoaded() Handles WebView.DOMContentLoaded
+        LogEvent("WebView.DOMContentLoaded")
+    End Sub
+    
+    Private Sub WebView_SuspendCompleted() Handles WebView.SuspendCompleted
+        LogEvent("WebView.SuspendCompleted")
+    End Sub
+    
+    Private Sub WebView_SuspendFailed() Handles WebView.SuspendFailed
+        LogEvent("WebView.SuspendFailed")
+    End Sub
+    
+    Private Sub WebView_DownloadStarting(ResultFilePath As String, Cancel As Boolean, Handled As Boolean) Handles WebView.DownloadStarting
+        LogEvent("WebView.DownloadStarting")
+    End Sub
+    
+    Private Sub WebView_PrintToPdfCompleted() Handles WebView.PrintToPdfCompleted
+        LogEvent("WebView.PrintToPdfCompleted")
+    End Sub
+    
+    Private Sub WebView_PrintToPdfFailed() Handles WebView.PrintToPdfFailed
+        LogEvent("WebView.PrintToPdfFailed")
+    End Sub
+    
+    Private Sub WebView_NewWindowRequested(ByVal IsUserInitiated As Boolean, IsHandled As Boolean, ByVal Uri As String, ByVal HasPosition As Long, ByVal HasSize As Long, ByVal Left As Long, ByVal Top As Long, ByVal Width As Long, ByVal Height As Long, ByVal ShouldDisplayMenuBar As Long, ByVal ShouldDisplayStatus As Long, ByVal ShouldDisplayToolbar As Long, ByVal ShouldDisplayScrollBars As Long) Handles WebView.NewWindowRequested
+        LogEvent("WebView.NewWindowRequested", "Uri:" & Uri)
+    End Sub
+    
+    Private Sub WebView_JsAsyncResult(ByVal Result As Variant, Token As LongLong, ErrString As String) Handles WebView.JsAsyncResult
+        LogEvent("WebView.JsAsyncResult", "Result:" & Result, "ErrString:" & ErrString)
+    End Sub
+    
+    Private Sub WebView_JsMessage(ByVal Message As Variant) Handles WebView.JsMessage
+        LogEvent("WebView.JsMessage", "Message:" & Message)
+    End Sub
+    
+    Private Sub WebView_Ready() Handles WebView.Ready
+        LogEvent("WebView.Ready")
+    End Sub
+        
+End Class

@@ -1,0 +1,151 @@
+[Description("")]
+[FormDesignerId("C95E1DAA-EF1C-4A69-95F1-88263724A32B")]
+[PredeclaredId]
+Class CountryReport
+
+	Sub Report_Load()
+        Set Me.Recordset = GetADODBRecordset()
+	End Sub
+    
+    Private Function GetADODBRecordset() As Object
+        
+        ' For this example, we create an in-memory ADODB recordset containing a list of the top 30 countries (by most populated)
+        ' Example courtesy of ChatGPT.
+        
+        Dim rs As Object
+        Dim fields As Variant
+        Dim data As Variant
+        Dim i As Integer
+    
+        ' Create a new ADODB Recordset
+        Set rs = CreateObject("ADODB.Recordset")
+    
+        ' Define the fields for the recordset
+        fields = Array("Country", "Population", "URL")
+    
+        ' Open the recordset with the defined fields
+        With rs
+            .Fields.Append fields(0), 200, 50 ' Country field (type: adVarChar, size: 50)
+            .Fields.Append fields(1), 5       ' Population field (type: adDouble)
+            .Fields.Append fields(2), 200, 50 ' URL field (type: adVarChar, size: 50)
+            .Open
+        End With
+    
+        ' Define the data (top 30 countries and their populations in millions)
+        data = Array( _
+            Array("China", 1439, "http://www.gov.cn"), _
+            Array("India", 1380, "https://www.india.gov.in"), _
+            Array("United States", 331, "https://www.usa.gov"), _
+            Array("Indonesia", 273, "https://www.indonesia.go.id"), _
+            Array("Pakistan", 220, "http://www.pakistan.gov.pk"), _
+            Array("Brazil", 213, "http://www.brazil.gov.br"), _
+            Array("Nigeria", 206, "https://www.nigeria.gov.ng"), _
+            Array("Bangladesh", 166, "https://www.bangladesh.gov.bd"), _
+            Array("Russia", 145, "http://government.ru"), _
+            Array("Mexico", 129, "https://www.gob.mx"), _
+            Array("Japan", 126, "https://www.japan.go.jp"), _
+            Array("Ethiopia", 115, "http://www.ethiopia.gov.et"), _
+            Array("Philippines", 109, "https://www.gov.ph"), _
+            Array("Egypt", 102, "https://www.egypt.gov.eg"), _
+            Array("Vietnam", 97, "http://www.chinhphu.vn"), _
+            Array("DR Congo", 89, "http://www.presidence.cd"), _
+            Array("Turkey", 85, "https://www.turkiye.gov.tr"), _
+            Array("Iran", 84, "https://www.iran.gov.ir"), _
+            Array("Germany", 83, "https://www.bundesregierung.de"), _
+            Array("Thailand", 70, "http://www.thaigov.go.th"), _
+            Array("United Kingdom", 67, "https://www.gov.uk"), _
+            Array("France", 65, "https://www.gouvernement.fr"), _
+            Array("Italy", 60, "http://www.governo.it"), _
+            Array("Tanzania", 59, "http://www.tanzania.go.tz"), _
+            Array("South Africa", 59, "https://www.gov.za"), _
+            Array("Myanmar", 54, "http://www.myanmar.gov.mm"), _
+            Array("South Korea", 52, "http://www.korea.go.kr"), _
+            Array("Colombia", 51, "https://www.gobiernoenlinea.gov.co"), _
+            Array("Kenya", 53, "http://www.mygov.go.ke"), _
+            Array("Spain", 47, "https://www.lamoncloa.gob.es"), _
+            Array("Argentina", 45, "https://www.argentina.gob.ar"), _
+            Array("Algeria", 43, "http://www.el-mouradia.dz"), _
+            Array("Sudan", 44, "http://www.sudan.gov.sd"), _
+            Array("Ukraine", 41, "https://www.kmu.gov.ua"), _
+            Array("Uganda", 45, "https://www.gov.ug"), _
+            Array("Iraq", 41, "http://www.cabinet.iq"), _
+            Array("Poland", 38, "https://www.gov.pl"), _
+            Array("Canada", 38, "https://www.canada.ca"), _
+            Array("Morocco", 37, "http://www.maroc.ma"), _
+            Array("Saudi Arabia", 35, "https://www.saudi.gov.sa"), _
+            Array("Uzbekistan", 34, "http://www.gov.uz"), _
+            Array("Malaysia", 33, "https://www.malaysia.gov.my"), _
+            Array("Afghanistan", 40, "https://president.gov.af"), _
+            Array("Venezuela", 28, "http://www.gobiernoenlinea.ve"), _
+            Array("Peru", 33, "https://www.peru.gob.pe"), _
+            Array("Angola", 33, "http://www.governo.gov.ao"), _
+            Array("Ghana", 32, "http://www.ghana.gov.gh"), _
+            Array("Mozambique", 32, "http://www.portaldogoverno.gov.mz"), _
+            Array("Nepal", 30, "http://www.nepal.gov.np"), _
+            Array("Yemen", 30, "https://www.yemen.gov.ye"), _
+            Array("Madagascar", 29, "http://www.presidence.gov.mg"), _
+            Array("Australia", 26, "https://www.australia.gov.au"), _
+            Array("North Korea", 26, "http://www.korea-dpr.com"), _
+            Array("Cameroon", 27, "http://www.spm.gov.cm"), _
+            Array("Ivory Coast", 26, "http://www.gouv.ci"), _
+            Array("Niger", 26, "http://www.gouv.ne"), _
+            Array("Sri Lanka", 22, "https://www.gov.lk"), _
+            Array("Burkina Faso", 22, "http://www.gouvernement.gov.bf"), _
+            Array("Mali", 20, "http://www.gouv.ml"), _
+            Array("Romania", 19, "http://www.gov.ro"), _
+            Array("Malawi", 19, "http://www.malawi.gov.mw"), _
+            Array("Chile", 19, "http://www.gob.cl"), _
+            Array("Kazakhstan", 19, "http://www.government.kz"), _
+            Array("Zambia", 18, "http://www.zambia.gov.zm"), _
+            Array("Guatemala", 18, "http://www.gobierno.gob.gt"), _
+            Array("Ecuador", 18, "https://www.presidencia.gob.ec"), _
+            Array("Syria", 18, "http://www.president.gov.sy"), _
+            Array("Netherlands", 17, "https://www.government.nl"), _
+            Array("Senegal", 17, "http://www.sec.gouv.sn"), _
+            Array("Cambodia", 17, "http://www.cambodia.gov.kh"), _
+            Array("Chad", 16, "http://www.presidence.td"), _
+            Array("Somalia", 16, "http://www.somaligov.net"), _
+            Array("Zimbabwe", 15, "http://www.zim.gov.zw"), _
+            Array("Guinea", 13, "http://www.gouvernement.gov.gn"), _
+            Array("Rwanda", 13, "http://www.gov.rw"), _
+            Array("Benin", 13, "http://www.gouv.bj"), _
+            Array("Burundi", 12, "http://www.presidence.gov.bi"), _
+            Array("Tunisia", 12, "http://www.tunisie.gov.tn"), _
+            Array("Bolivia", 12, "http://www.bolivia.gob.bo"), _
+            Array("Belgium", 11, "http://www.belgium.be"), _
+            Array("Haiti", 11, "http://www.haiti.gov.ht"), _
+            Array("Cuba", 11, "http://www.cubagob.cu"), _
+            Array("South Sudan", 11, "http://www.goss.org"), _
+            Array("Dominican Republic", 11, "http://www.presidencia.gob.do"), _
+            Array("Czech Republic", 11, "https://www.vlada.cz"), _
+            Array("Greece", 10, "http://www.mfa.gr"), _
+            Array("Jordan", 10, "http://www.jordan.gov.jo"), _
+            Array("Portugal", 10, "https://www.portugal.gov.pt"), _
+            Array("Azerbaijan", 10, "https://www.azerbaijan.az"), _
+            Array("Sweden", 10, "https://www.government.se"), _
+            Array("Honduras", 10, "http://www.gob.hn"), _
+            Array("United Arab Emirates", 10, "https://www.government.ae"), _
+            Array("Hungary", 10, "http://www.kormany.hu"), _
+            Array("Tajikistan", 10, "http://www.gov.tj"), _
+            Array("Belarus", 9, "http://www.government.by"), _
+            Array("Austria", 9, "https://www.oesterreich.gv.at"), _
+            Array("Papua New Guinea", 9, "http://www.pm.gov.pg"), _
+            Array("Serbia", 9, "https://www.srbija.gov.rs"), _
+            Array("Israel", 9, "https://www.gov.il"), _
+            Array("Switzerland", 9, "https://www.admin.ch") _
+        )
+    
+        ' Add data to the recordset
+        For i = LBound(data) To UBound(data)
+            rs.AddNew
+            rs.Fields(fields(0)).Value = data(i)(0)
+            rs.Fields(fields(1)).Value = data(i)(1)
+            rs.Fields(fields(2)).Value = data(i)(2)
+            rs.Update
+        Next i
+    
+        Return rs
+        
+    End Function
+    
+End Class

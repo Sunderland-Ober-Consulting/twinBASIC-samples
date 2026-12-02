@@ -1,0 +1,15 @@
+
+Module ModHelloWorld
+
+ 	' ----------------------------------------------------------------------------------------
+    ' For further instructions, please visit https://www.twinbasic.com/preview.html#helloWorld
+	' ----------------------------------------------------------------------------------------
+
+    ' This project type is set to 'Standard EXE' in the Settings file, so you need a Main() subroutine to run when the EXE is started.
+    Public Sub Main()
+ 
+        MsgBox "Hello world!"
+	
+    End Sub
+	
+End Module

@@ -1,0 +1,80 @@
+Module SpecialFolders
+ 
+    Enum KnownFolders_CSIDLs
+        CSIDL_ADMINTOOLS = &H0030
+        CSIDL_ALTSTARTUP = &H001D
+        CSIDL_APPDATA = &H001A
+        CSIDL_BITBUCKET = &H000A
+        CSIDL_CDBURN_AREA = &H003B
+        CSIDL_COMMON_ADMINTOOLS = &H002F
+        CSIDL_COMMON_ALTSTARTUP = &H001E
+        CSIDL_COMMON_APPDATA = &H0023
+        CSIDL_COMMON_DESKTOPDIRECTORY = &H0019
+        CSIDL_COMMON_DOCUMENTS = &H002E
+        CSIDL_COMMON_FAVORITES = &H001F
+        CSIDL_COMMON_MUSIC = &H0035
+        CSIDL_COMMON_OEM_LINKS = &H003A
+        CSIDL_COMMON_PICTURES = &H0036
+        CSIDL_COMMON_PROGRAMS = &H0017
+        CSIDL_COMMON_STARTMENU = &H0016
+        CSIDL_COMMON_STARTUP = &H0018
+        CSIDL_COMMON_TEMPLATES = &H002D
+        CSIDL_COMMON_VIDEO = &H0037
+        CSIDL_COMPUTERSNEARME = &H003D
+        CSIDL_CONNECTIONS = &H0031
+        CSIDL_CONTROLS = &H0003
+        CSIDL_COOKIES = &H0021
+        CSIDL_DESKTOP = &H0000
+        CSIDL_DESKTOPDIRECTORY = &H0010
+        CSIDL_DRIVES = &H0011
+        CSIDL_FAVORITES = &H0006
+        CSIDL_FONTS = &H0014
+        CSIDL_HISTORY = &H0022
+        CSIDL_INTERNET = &H0001
+        CSIDL_INTERNET_CACHE = &H0020
+        CSIDL_LOCAL_APPDATA = &H001C
+        CSIDL_MYDOCUMENTS = &H0005
+        CSIDL_MYMUSIC = &H000D
+        CSIDL_MYPICTURES = &H0027
+        CSIDL_MYVIDEO = &H000E
+        CSIDL_NETHOOD = &H0013
+        CSIDL_NETWORK = &H0012
+        CSIDL_PERSONAL = &H0005
+        CSIDL_PRINTERS = &H0004
+        CSIDL_PRINTHOOD = &H001B
+        CSIDL_PROFILE = &H0028
+        CSIDL_PROGRAM_FILES = &H0026
+        CSIDL_PROGRAM_FILES_COMMON = &H002B
+        CSIDL_PROGRAM_FILES_COMMONX86 = &H002C
+        CSIDL_PROGRAM_FILESX86 = &H002A
+        CSIDL_PROGRAMS = &H0002
+        CSIDL_RECENT = &H0008
+        CSIDL_RESOURCES = &H0038
+        CSIDL_RESOURCES_LOCALIZED = &H0039
+        CSIDL_SENDTO = &H0009
+        CSIDL_STARTMENU = &H000B
+        CSIDL_STARTUP = &H0007
+        CSIDL_SYSTEM = &H0025
+        CSIDL_SYSTEMX86 = &H0029
+        CSIDL_TEMPLATES = &H0015
+        CSIDL_WINDOWS = &H0024
+
+        CSIDL_FLAG_CREATE = &H8000&      ' flag, can be combined with any of the above
+    End Enum
+    
+    Private DeclareWide PtrSafe Function SHGetFolderPath Lib "shfolder" Alias "SHGetFolderPathW" (ByVal hwndOwner As LongPtr, ByVal nFolder As KnownFolders_CSIDLs, ByVal hToken As LongPtr, ByVal dwFlags As Long, ByVal pszPath As String) As Long
+    Private DeclareWide PtrSafe Function SysAllocString Lib "oleaut32" (ByVal StringPtr As String) As String
+
+    Public Function GetSpecialFolder(folderId As KnownFolders_CSIDLs) As String
+        Dim strPath As String
+        Dim strBuffer As String = Space$(4096)
+        If SHGetFolderPath(0, folderId, 0, 0, strBuffer) = 0 Then
+            strPath = SysAllocString(strBuffer)
+        End If
+        If Right$(strPath, 1) = "\" Then
+            strPath = Left$(strPath, Len(strPath) - 1) ' according to docs shouldn't happen, but best to be sure
+        End If
+        Return strPath
+    End Function
+
+End Module

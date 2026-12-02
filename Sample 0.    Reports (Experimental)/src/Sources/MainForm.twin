@@ -1,0 +1,17 @@
+[Description("")]
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA01")]
+[PredeclaredId]
+Class MainForm
+
+    Sub New()
+    End Sub
+    
+    Private Sub ShowCountryPopulationReport_Click()
+        CountryReport.Show
+    End Sub
+    
+    Private Sub ShowCustomRecordsetReport_Click()
+        CustomReport.Show
+    End Sub
+    
+End Class

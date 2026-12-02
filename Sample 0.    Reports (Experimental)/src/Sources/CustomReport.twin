@@ -1,0 +1,146 @@
+[Description("")]
+[FormDesignerId("EAEAEAEA-EAEA-EAEA-EAEA-EAEAEAEAEA02")]
+[PredeclaredId]
+Class CustomReport
+
+	Sub Report_Load()
+        Set Me.Recordset = New CustomRecordset
+	End Sub
+    
+End Class
+
+Class CustomRecordset
+    
+    Implements ITbRecordset
+    
+    Private RecordIdx As Long
+    Private Data As Variant
+    
+    Sub New()
+        Data = Array( _
+            Array("United States", 21433.23), _
+            Array("China", 14140.16), _
+            Array("Japan", 5150.18), _
+            Array("Germany", 3845.63), _
+            Array("India", 2875.14), _
+            Array("United Kingdom", 2825.21), _
+            Array("France", 2715.52), _
+            Array("Italy", 2001.24), _
+            Array("Brazil", 1839.76), _
+            Array("Canada", 1736.43), _
+            Array("Russia", 1699.88), _
+            Array("South Korea", 1650.77), _
+            Array("Spain", 1394.12), _
+            Array("Australia", 1382.72), _
+            Array("Mexico", 1221.99), _
+            Array("Indonesia", 1119.19), _
+            Array("Netherlands", 909.88), _
+            Array("Saudi Arabia", 779.29), _
+            Array("Turkey", 743.71), _
+            Array("Switzerland", 703.75), _
+            Array("Taiwan", 610.70), _
+            Array("Sweden", 528.93), _
+            Array("Poland", 526.46), _
+            Array("Belgium", 522.44), _
+            Array("Thailand", 509.20), _
+            Array("Argentina", 449.66), _
+            Array("Nigeria", 448.12), _
+            Array("Austria", 446.28), _
+            Array("Iran", 439.50), _
+            Array("United Arab Emirates", 421.14), _
+            Array("Norway", 403.34), _
+            Array("Ireland", 388.70), _
+            Array("Israel", 387.72), _
+            Array("South Africa", 351.43), _
+            Array("Denmark", 346.34), _
+            Array("Malaysia", 338.28), _
+            Array("Singapore", 337.45), _
+            Array("Hong Kong", 366.03), _
+            Array("Colombia", 323.62), _
+            Array("Philippines", 367.36), _
+            Array("Bangladesh", 302.57), _
+            Array("Chile", 282.32), _
+            Array("Finland", 269.40), _
+            Array("Egypt", 303.09), _
+            Array("Czech Republic", 251.49), _
+            Array("Vietnam", 261.92), _
+            Array("Romania", 249.42), _
+            Array("Portugal", 237.68), _
+            Array("New Zealand", 212.49), _
+            Array("Greece", 209.85), _
+            Array("Iraq", 234.09), _
+            Array("Qatar", 183.47), _
+            Array("Kazakhstan", 179.34), _
+            Array("Algeria", 169.98), _
+            Array("Hungary", 155.01), _
+            Array("Kuwait", 134.76), _
+            Array("Ukraine", 153.78), _
+            Array("Morocco", 119.04), _
+            Array("Ecuador", 107.27), _
+            Array("Slovakia", 106.71), _
+            Array("Kenya", 95.50), _
+            Array("Sri Lanka", 84.52), _
+            Array("Ethiopia", 95.91), _
+            Array("Angola", 66.49), _
+            Array("Dominican Republic", 88.94), _
+            Array("Guatemala", 77.60), _
+            Array("Myanmar", 76.09), _
+            Array("Luxembourg", 73.26), _
+            Array("Oman", 76.92), _
+            Array("Panama", 66.80), _
+            Array("Ghana", 68.53), _
+            Array("Bulgaria", 69.11), _
+            Array("Costa Rica", 64.28), _
+            Array("Croatia", 60.42), _
+            Array("Belarus", 63.08), _
+            Array("Lebanon", 55.96), _
+            Array("Uruguay", 61.16), _
+            Array("Tanzania", 64.44), _
+            Array("Slovenia", 54.45), _
+            Array("Lithuania", 54.17), _
+            Array("Serbia", 54.23), _
+            Array("Uzbekistan", 57.92), _
+            Array("Democratic Republic of the Congo", 50.27), _
+            Array("Ivory Coast", 58.79), _
+            Array("Turkmenistan", 45.23), _
+            Array("Yemen", 21.99), _
+            Array("Bolivia", 45.12), _
+            Array("Jordan", 44.50), _
+            Array("Paraguay", 38.94), _
+            Array("Chad", 11.31), _
+            Array("Latvia", 36.28), _
+            Array("Estonia", 31.42), _
+            Array("Uganda", 37.60), _
+            Array("Zambia", 22.13), _
+            Array("Nepal", 30.03), _
+            Array("El Salvador", 27.14), _
+            Array("Honduras", 25.11), _
+            Array("Cambodia", 27.09), _
+            Array("Trinidad and Tobago", 23.81), _
+            Array("Cyprus", 24.99), _
+            Array("Afghanistan", 19.29) _
+        )
+    End Sub
+    
+    Private Property Get ITbRecordset_EOF() As Boolean
+        If RecordIdx < UBound(Data) Then Return False
+        Return True
+    End Property
+    
+    Private Sub ITbRecordset_MoveNext()
+        RecordIdx += 1
+    End Sub
+    
+    Private Function ITbRecordset_GetFieldBinder(ByRef FieldName As String) As Object
+        Return Me
+    End Function
+    
+    Public Property Get Country() As String
+        Return Data(RecordIdx)(0)
+    End Property
+    
+    Public Property Get GDP() As Decimal
+        Return Data(RecordIdx)(1)
+    End Property
+    
+End Class
