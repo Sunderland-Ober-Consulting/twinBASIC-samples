@@ -5,7 +5,7 @@ Class HexEditorFactory
     Private Addin As HexEditorAddin
 
     Public Sub New(ByVal Addin As HexEditorAddin)
-        Set Addin = Addin
+        Set Me.Addin = Addin
     End Sub
 
     Private Function DesignerFactory_CreateDesigner() As Designer
