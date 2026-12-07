@@ -123,7 +123,7 @@ Class CustomRecordset
     End Sub
     
     Private Property Get ITbRecordset_EOF() As Boolean
-        If RecordIdx < UBound(Data) Then Return False
+        If RecordIdx <= UBound(Data) Then Return False
         Return True
     End Property
     
