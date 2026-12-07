@@ -69,7 +69,7 @@ Private Class WaynesListViewAddInTest
                             '.setAutoScrollAutoLock(True);
                             '.setAutoScrollAutoUnlock(True);
                             
-                            .addItem("<b>TIP: double click an item to remove it<b>")
+                            .addItem("<b>TIP: double click an item to remove it</b>")
                             .addItem("<div class='icon iconSnapchat'></div>Snapchat")
                             .addItem("<div class='icon iconTiktok'></div>Tiktok")
                             .addItem("<div class='icon iconWhatsapp'></div>Whatsapp")
