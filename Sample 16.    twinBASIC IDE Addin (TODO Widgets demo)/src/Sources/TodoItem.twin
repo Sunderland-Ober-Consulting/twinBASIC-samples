@@ -108,13 +108,23 @@ Private Class TodoItem
                                 Me.PriorityStr & _
                             "</div>" & _
                             "<div class='fieldPath'>" & _
-                                Me.Path & _
+                                HtmlEncode(Me.Path) & _
                             "</div>" & _
                             "<div class='fieldText'>" & _
-                                Me.Text & _
+                                HtmlEncode(Me.Text) & _
                             "</div>" & _
                         "</div>")
     End Sub
+    
+    Private Function HtmlEncode(Value As String) As String
+        ' The text and the path are shown as text, so the characters that HTML reads as markup are replaced
+        Value = Replace(Value, "&", "&amp;")
+        Value = Replace(Value, "<", "&lt;")
+        Value = Replace(Value, ">", "&gt;")
+        Value = Replace(Value, """", "&quot;")
+        Value = Replace(Value, "'", "&apos;")
+        Return Value
+    End Function
     
     Private Sub onTodoPriorityChange(ByVal eventInfo As HtmlEventProperties)
         Me.Priority = Widget.ChildDomElements(eventInfo.target.id).Properties.value

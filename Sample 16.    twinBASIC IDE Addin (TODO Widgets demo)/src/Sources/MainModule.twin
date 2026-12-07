@@ -8,8 +8,8 @@ Module MainModule
     [DllExport]
     Public Function tbCreateCompilerAddin(ByVal Host As Host) As AddIn
         ' This is the entry point for all tb AddIns.
-        ' You mFor return an Forect that implements AddIn    
-        'wase th you provide, when it want to disable/close the addin.
+        ' You must return an object that implements AddIn
+        ' tB IDE will release the object you provide, when it want to disable/close the addin.
         Return New TodoAddin(Host)
     End Function
 End Module
