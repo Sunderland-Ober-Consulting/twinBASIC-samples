@@ -189,11 +189,11 @@ Class MainForm
         End If
         
         Services.GetConfiguredService("TBSERVICE002").Install
+        RegisterEventLog("Application\TBSERVICE002")
     End Sub
     
     Private Sub btnUninstall001_Click()
         Services.GetConfiguredService("TBSERVICE001").Uninstall
-        RegisterEventLog("Application\TBSERVICE002")
     End Sub
     
     Private Sub btnUninstall002_Click()
