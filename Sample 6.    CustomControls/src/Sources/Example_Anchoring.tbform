@@ -1129,7 +1129,7 @@
 				"Anchors": {
 					"Bottom": false,
 					"Left": true,
-					"Right": true,
+					"Right": false,
 					"Top": true,
 					"_className": "Anchors",
 					"_clsid": "{8524D4B5-72A9-40A9-A189-29E7905C40CA}"
