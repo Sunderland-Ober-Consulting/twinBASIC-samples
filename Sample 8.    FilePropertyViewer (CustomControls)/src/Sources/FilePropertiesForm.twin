@@ -8,7 +8,9 @@ Class FilePropertiesForm
 	End Sub
 	
 	Private Sub ChooseFileButton_Click() Handles ChooseFileButton.Click
-		Set CurrentFileProperties = FilePropertyExplorer.BrowseAndOpenFile
+		Dim chosen As FileProperties = FilePropertyExplorer.BrowseAndOpenFile
+		If chosen Is Nothing Then Exit Sub  ' the dialog was cancelled: keep the file that is shown
+		Set CurrentFileProperties = chosen
 		FilePathLabel.Caption = CurrentFileProperties.FilePath
 		Grid.RowCount = CurrentFileProperties.Count
 		Grid.Repaint
