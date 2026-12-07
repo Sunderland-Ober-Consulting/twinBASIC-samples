@@ -69,7 +69,8 @@ Module ModTestIPAddresses
 							And FilterLocalhost) Then
 							
 						'Replace this with whatever you want to do with the IP Address...
-                        GetIPAddresses &= IPAddress & ";     "
+                        If Len(GetIPAddresses) > 0 Then GetIPAddresses &= ";     "
+                        GetIPAddresses &= IPAddress
 						
 					End If
 				
