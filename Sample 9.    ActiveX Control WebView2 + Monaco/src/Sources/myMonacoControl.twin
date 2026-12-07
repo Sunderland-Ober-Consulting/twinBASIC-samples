@@ -3,8 +3,8 @@
 
 ' This example shows how to create an ActiveX control that hosts a Monaco editor
 ' It exposes the following to the host ActiveX control:
-'   event EventContentChanged
-'   event EventMonacoReady
+'   event MonacoContentChanged
+'   event MonacoReady
 '   sub SetMonacoData(type, data)       -> type: e.g. "sql"/"javascript"/"html"/"css"
 '   function GetMonacoData()
 '
