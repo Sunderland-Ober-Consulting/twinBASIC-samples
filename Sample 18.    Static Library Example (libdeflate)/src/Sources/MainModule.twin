@@ -23,7 +23,7 @@ Module MainModule
         LIBDEFLATE_INSUFFICIENT_SPACE = 3
     End Enum
     
-    Declare PtrSafe Function libdeflate_crc32 CDecl Lib libdeflate (ByVal crc As Long, Data As Any, ByVal len As Long) As Long
+    Declare PtrSafe Function libdeflate_crc32 CDecl Lib libdeflate (ByVal crc As Long, Data As Any, ByVal length As LongPtr) As Long
     Declare PtrSafe Function libdeflate_alloc_compressor CDecl Lib libdeflate (ByVal compression_level As Long) As LongPtr
     Declare PtrSafe Function libdeflate_deflate_compress_bound CDecl Lib libdeflate (ByVal compressor As LongPtr, ByVal in_nbytes As LongPtr) As LongPtr
     Declare PtrSafe Function libdeflate_deflate_compress CDecl Lib libdeflate (ByVal compressor As LongPtr, input As Any, ByVal in_nbytes As LongPtr, out As Any, ByVal out_nbytes_avail As LongPtr) As LongPtr
@@ -36,8 +36,7 @@ Module MainModule
         Debug.Print reportName & " DATA (" & len & "bytes): " ;
         Dim byteIndex As Long
         For byteIndex = 0 To CLng(len) - 1
-            If data(byteIndex) < 10 Then Debug.Print "0" ;
-            Debug.Print Hex(data(byteIndex)) & " " ;
+            Debug.Print Right$("0" & Hex(data(byteIndex)), 2) & " " ;
             If byteIndex > 20 Then
                 Debug.Print "..." ;
                 Exit For
@@ -48,6 +47,7 @@ Module MainModule
     
     Function DeflateData(input_data() As Byte, ByVal input_size As LongPtr, compressed_data() As Byte) As LongPtr
         Dim compressor As LongPtr = libdeflate_alloc_compressor(12) ' max compression level is 12
+        If compressor = 0 Then Err.Raise 7 ' Out of memory
         Dim max_compressed_size As LongPtr = libdeflate_deflate_compress_bound(compressor, input_size)
         ReDim compressed_data(CLng(max_compressed_size) - 1)
         Dim compressed_size As LongPtr = libdeflate_deflate_compress(compressor, input_data(0), input_size, compressed_data(0), max_compressed_size)
@@ -57,11 +57,13 @@ Module MainModule
     End Function
     
     Function InflateData(compressed_data() As Byte, ByVal compressed_size As LongPtr, decompressed_data() As Byte, ByVal expectedOutputSize As LongPtr) As LongPtr
-        ReDim decompressed_data(CLng(expectedOutputSize))
+        ReDim decompressed_data(CLng(expectedOutputSize) - 1)
         Dim decompressor As LongPtr = libdeflate_alloc_decompressor()
+        If decompressor = 0 Then Err.Raise 7 ' Out of memory
         Dim decompressed_size As LongPtr
-        libdeflate_deflate_decompress(decompressor, compressed_data(0), compressed_size, decompressed_data(0), expectedOutputSize, decompressed_size)
+        Dim result As libdeflate_result = libdeflate_deflate_decompress(decompressor, compressed_data(0), compressed_size, decompressed_data(0), expectedOutputSize, decompressed_size)
         libdeflate_free_decompressor(decompressor)
+        If result <> LIBDEFLATE_SUCCESS Then Err.Raise 5, , "libdeflate_deflate_decompress failed: " & result
         Debug.Assert decompressed_size = expectedOutputSize
         Return decompressed_size
     End Function
