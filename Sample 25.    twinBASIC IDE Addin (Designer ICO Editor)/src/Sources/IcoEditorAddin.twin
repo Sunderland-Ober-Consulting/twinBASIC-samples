@@ -14,6 +14,5 @@ Class IcoEditorAddin
 
     Private Sub Host_OnProjectLoaded()
         Host.Designers.Register "ICO Designer", ".ico", New IcoEditorFactory(Me), IconData:=IcoFileTypeIconCss(), IsDefault:=True
-        Host.Designers.Register "ICO Designer", ".cur", New IcoEditorFactory(Me), IconData:=IcoFileTypeIconCss(), IsDefault:=True
     End Sub
 End Class
