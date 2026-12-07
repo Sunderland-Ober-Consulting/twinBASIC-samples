@@ -34,7 +34,7 @@ Class Form1
     
     Private Sub ChangeSelectedIconTree_Click()
         If CategoriesTree.SelectedItem IsNot Nothing Then
-            CategoriesTree.SelectedItem.Image = CLng(Rnd * (ImageListSmall.ListImages.Count - 1) + 1)
+            CategoriesTree.SelectedItem.Image = Int(Rnd * ImageListSmall.ListImages.Count) + 1
         End If
     End Sub
     
@@ -70,7 +70,7 @@ Class Form1
     
     Private Sub ChangeSelectedIconList_Click()
         If ProductsList.SelectedItem IsNot Nothing Then
-            ProductsList.SelectedItem.Icon = CLng(Rnd * (ImageList.ListImages.Count - 1) + 1)
+            ProductsList.SelectedItem.Icon = Int(Rnd * ImageList.ListImages.Count) + 1
             ProductsList.SelectedItem.SmallIcon = ProductsList.SelectedItem.Icon
         End If
     End Sub
@@ -83,7 +83,7 @@ Class Form1
     End Sub
     
     Private Sub ChangeBackColorList_Click()
-        ProductsList.BackColor = RGB(Int(Rnd * 255), Int(Rnd * 255), Int(Rnd * 255))
+        ProductsList.BackColor = RGB(Int(Rnd * 256), Int(Rnd * 256), Int(Rnd * 256))
     End Sub
     
     Private Sub SwitchViewList_Click()
