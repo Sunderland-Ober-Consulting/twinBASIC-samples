@@ -41,6 +41,8 @@ Module MainModule
     Declare PtrSafe Function sqlite3_step CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr) As Long
     Declare PtrSafe Function sqlite3_column_int CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr, ByVal col As Long) As Long
     Declare PtrSafe Function sqlite3_column_text CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr, ByVal col As Long) As LongPtr
+    Declare PtrSafe Function sqlite3_finalize CDecl Lib SQLITE3 (ByVal ppStmt As LongPtr) As Long
+    Declare PtrSafe Function sqlite3_close CDecl Lib SQLITE3 (ByVal pDb As LongPtr) As Long
                            
     Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal codePage As Long, ByVal dwFlags As Long, ByVal lpMultiByteStr As LongPtr, ByVal cchMultiByte As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long '                                                                                                                                                                                                                                                       
 
@@ -80,16 +82,23 @@ Module MainModule
             Dim Value As String = Utf8PtrToBSTR(ValuePtr)
             MsgBox("Read record: " & id & ", " & Value)
         Wend
+
+        ' Release the statement first, then the database
+        retval = sqlite3_finalize(statement)
+        Debug.Assert retval = 0
+        retval = sqlite3_close(db)
+        Debug.Assert retval = 0
         
 	End Sub
     
     Public Function Utf8PtrToBSTR(ByVal Ptr As LongPtr) As String
         Const cpUTF8 As Long = 65001
-        Dim numChars As Long = MultiByteToWideChar(cpUTF8, 0, Ptr, -1, 0, 0)
+        If Ptr = 0 Then Return vbNullString   ' a NULL pointer, such as sqlite3_column_text returns for an SQL NULL
+        Dim numChars As Long = MultiByteToWideChar(cpUTF8, 0, Ptr, -1, 0, 0)   ' counts the ending zero
         Dim out As String = Space$(numChars)
 
         MultiByteToWideChar(cpUTF8, 0, Ptr, -1, StrPtr(out), numChars)
-        Return out
+        Return Left$(out, numChars - 1)
     End Function
     
 End Module
