@@ -13,9 +13,9 @@ Class Example4
     End Sub
     
     Private Sub WebView_Ready() Handles WebView.Ready
-        ' First make a folder named tbVirtualHostDemo in the users Documents folder...
+        ' First make a folder named tbMarkdownDemo in the users Documents folder...
         localPath = GetSpecialFolder(KnownFolders_CSIDLs.CSIDL_MYDOCUMENTS)
-        localPath &= "\tbVirtualHostDemo"
+        localPath &= "\tbMarkdownDemo"
 
         CopyResourcesFolderContentsToLocalPath("MARKDOWNIT_DEMO", localPath)
         

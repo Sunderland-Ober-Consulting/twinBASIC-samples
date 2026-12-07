@@ -86,13 +86,8 @@ Class Example3
     Private Sub WebView_Error(ByVal code As Long, ByVal msg As String) Handles WebView.Error
         LogEvent("WebView.Error", "code:" & code, "msg:" & msg)
 
-        ' If the WebView2 runtime is not installed, we'll get an error code of ERR_FILE_NOT_FOUND here
-        Const ERR_FILE_NOT_FOUND As Long = &H80070002
-        If code = ERR_FILE_NOT_FOUND Then
-            MsgBox("Failed to initialize the WebView2 control.  Please check that the WebView2 runtime (Evergreen) is installed on this machine.")
-        Else
-            MsgBox("WebView2 Runtime Error " & Hex(code) & vbCrLf & vbCrLf & msg)
-        End If
+        ' The message names the file or folder that the control could not find; if the CEF runtime files are not installed, install the runtime that matches the CEF package reference
+        MsgBox("The CEF control reported an error.  If the CEF runtime files are not installed on this machine, install the runtime that matches the version of the CEF package." & vbCrLf & vbCrLf & "CEF Error " & Hex(code) & vbCrLf & vbCrLf & msg)
     End Sub
     
     ' Private Sub WebView_PermissionRequested(ByVal IsUserInitiated As Boolean, State As wv2PermissionState, ByVal Uri As String, ByVal PermissionKind As wv2PermissionKind) Handles WebView.PermissionRequested
