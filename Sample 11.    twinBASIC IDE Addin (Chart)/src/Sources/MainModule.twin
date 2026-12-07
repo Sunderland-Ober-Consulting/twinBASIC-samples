@@ -33,11 +33,11 @@ Private Class WaynesCPUMonitorAddin
     Private Sub Host_OnProjectLoaded()
     
         With Host.DebugConsole
-            .PrintText("[WaynesWorldAddin] Host.CompilerVersion: " & Host.CompilerVersion)
-            .PrintText("[WaynesWorldAddin] Host.IDEWindowHandle: " & Hex(Host.IDEWindowHandle))
-            .PrintText("[WaynesWorldAddin] Host.IDEProcessID: " & Host.IDEProcessID)
-            .PrintText("[WaynesWorldAddin] ProjectPath: " & Host.CurrentProject.Path)
-            .PrintText("[WaynesWorldAddin] ProjectName: " & Host.CurrentProject.Name)
+            .PrintText("[WaynesCPUMonitorAddin] Host.CompilerVersion: " & Host.CompilerVersion)
+            .PrintText("[WaynesCPUMonitorAddin] Host.IDEWindowHandle: " & Hex(Host.IDEWindowHandle))
+            .PrintText("[WaynesCPUMonitorAddin] Host.IDEProcessID: " & Host.IDEProcessID)
+            .PrintText("[WaynesCPUMonitorAddin] ProjectPath: " & Host.CurrentProject.Path)
+            .PrintText("[WaynesCPUMonitorAddin] ProjectName: " & Host.CurrentProject.Name)
         End With
             
         With Host.Toolbars(0)
