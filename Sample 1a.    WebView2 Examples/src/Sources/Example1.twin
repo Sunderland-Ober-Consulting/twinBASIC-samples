@@ -2,6 +2,8 @@
 [PredeclaredId]
 Class Example1
 
+    Private pdfPath As String
+
     Public Sub New()
     End Sub
     
@@ -37,8 +39,9 @@ Class Example1
     Private Sub btnPDF_Click() Handles btnPDF.Click
         Dim outputPath As String = GetSpecialFolder(KnownFolders_CSIDLs.CSIDL_MYDOCUMENTS)
         outputPath &= "\tbWebViewDemo.pdf"
+        pdfPath = outputPath
+        ' PrintToPdf works in the background: the result arrives in PrintToPdfCompleted or PrintToPdfFailed
         Me.WebView.PrintToPdf(outputPath)
-        MsgBox("PDF created: " & outputPath)
     End Sub
     
     Private Sub btnDevTools_Click() Handles btnDevTools.Click
@@ -57,7 +60,6 @@ Class Example1
     Private Sub URL_KeyDown(KeyCode As Integer, Shift As Integer) Handles AddressBar.KeyDown
         If KeyCode = 13 Then
         	Me.WebView.Navigate(AddressBar.Text)
-            Me.SyncBackForwardsButtons
         End If
     End Sub
 
@@ -130,10 +132,12 @@ Class Example1
     
     Private Sub WebView_PrintToPdfCompleted() Handles WebView.PrintToPdfCompleted
         LogEvent("WebView.PrintToPdfCompleted")
+        MsgBox("PDF created: " & pdfPath)
     End Sub
     
     Private Sub WebView_PrintToPdfFailed() Handles WebView.PrintToPdfFailed
         LogEvent("WebView.PrintToPdfFailed")
+        MsgBox("The PDF could not be created: " & pdfPath)
     End Sub
     
     Private Sub WebView_NewWindowRequested(ByVal IsUserInitiated As Boolean, IsHandled As Boolean, ByVal Uri As String, ByVal HasPosition As Long, ByVal HasSize As Long, ByVal Left As Long, ByVal Top As Long, ByVal Width As Long, ByVal Height As Long, ByVal ShouldDisplayMenuBar As Long, ByVal ShouldDisplayStatus As Long, ByVal ShouldDisplayToolbar As Long, ByVal ShouldDisplayScrollBars As Long) Handles WebView.NewWindowRequested
