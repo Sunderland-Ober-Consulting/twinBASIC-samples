@@ -270,7 +270,7 @@ Most samples run with **Start** (`F5`) as they are. These need something more.
 [![twinBASIC IDE Addin (Designer Data Explorer)](screenshots/sample27-small.png)](screenshots/sample27-full.png)
 
 - **Project type:** Standard DLL
-- **What it shows:** The project of the [Data Explorer](https://docs.twinbasic.com/tB/IDE/AddIns/DataExplorer) add-in that ships with the IDE: a read-only view of a database in the IDE’s datasheet grid, kept in a `.tbdata` file. References ADO 6.0
+- **What it shows:** The project of the [Data Explorer](https://docs.twinbasic.com/tB/IDE/AddIns/DataExplorer) add-in that ships with the IDE: a read-only view of a database in the IDE’s datasheet grid, kept in a `.tbdata` file. References ADO 6.0, and has its own copy of Tim Hall’s [VBA-JSON](https://github.com/VBA-tools/VBA-JSON) library, embedded in the project as a package
 - **Additional documentation:** the [tbIDE reference](https://docs.twinbasic.com/tB/Packages/tbIDE/)
 
 Samples 10 to 16 and 24 to 27 use the [tbIDE](https://docs.twinbasic.com/tB/Packages/tbIDE/) package, and its reference uses Samples 10 to 15 and 24 to 27 as its examples.
