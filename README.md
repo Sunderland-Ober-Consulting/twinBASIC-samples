@@ -179,7 +179,7 @@ Most samples run with **Start** (`F5`) as they are. These need something more.
 [![twinBASIC IDE Addin (GlobalSearch)](screenshots/sample15-small.png)](screenshots/sample15-full.png)
 
 - **Project type:** Standard DLL
-- **What it shows:** The project of the [Global Search](https://docs.twinbasic.com/tB/IDE/AddIns/GlobalSearch) add-in that ships with the IDE: a search of the project’s files in a tool window, where a click opens a match
+- **What it shows:** An earlier version of the [Global Search](https://docs.twinbasic.com/tB/IDE/AddIns/GlobalSearch) add-in: a search of the project’s files in a tool window, where a click opens a match. The add-in that ships with the IDE since BETA 1049 is a redesigned one, and this project is not its source
 - **Additional documentation:** the [tbIDE reference](https://docs.twinbasic.com/tB/Packages/tbIDE/)
 
 ### [16. twinBASIC IDE Addin (TODO Widgets demo)](https://github.com/twinbasic/samples/tree/main/Sample%2016.%20%20%20%20twinBASIC%20IDE%20Addin%20%28TODO%20Widgets%20demo%29)
