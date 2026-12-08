@@ -124,7 +124,7 @@ Most samples run with **Start** (`F5`) as they are. These need something more.
 [![FilePropertyViewer (CustomControls)](screenshots/sample8-small.png)](screenshots/sample8-full.png)
 
 - **Project type:** Standard EXE
-- **What it shows:** A form that asks for a file and lists its properties in a grid. Uses the CustomControls package and the [FileProps](https://docs.twinbasic.com/tB/Packages/Contributed/FileProps/) package
+- **What it shows:** A form that asks for a file and lists its properties in a grid. Uses the CustomControls package, and its own copy of the [FileProps](https://docs.twinbasic.com/tB/Packages/Contributed/FileProps/) package, embedded in the project
 
 ### [9. ActiveX Control WebView2 + Monaco](https://github.com/twinbasic/samples/tree/main/Sample%209.%20%20%20%20ActiveX%20Control%20WebView2%20%2B%20Monaco)
 
