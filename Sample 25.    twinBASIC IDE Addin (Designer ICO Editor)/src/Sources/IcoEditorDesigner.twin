@@ -34,6 +34,10 @@ Class IcoEditorDesigner
     Private Addin As IcoEditorAddin
     Private mPixels() As Long
     Private mLayer As Long
+    Private mDefaultCursor As Boolean    ' Factory supplies extension for empty files.
+    Private mIsCursor As Boolean         ' Nonempty documents use the actual file header.
+    Private mHotspotPicking As Boolean
+    Private mHotX() As Long, mHotY() As Long  ' Per-resolution CUR hotspots.
     Private mTool As Long
     Private mZoom As Long
     ' AddinTimer is provided by the twinBASIC IDE package.  Its Timer
@@ -89,6 +93,8 @@ Class IcoEditorDesigner
     ' When Undo returns to identical pixels, resend the ORIGINAL file bytes.
     Private mSavedPixels() As Long
     Private mSavedIncludedMask As Long
+    Private mSavedIsCursor As Boolean
+    Private mSavedHotX(0 To 6) As Long, mSavedHotY(0 To 6) As Long
     Private mSavedRaw() As Byte
     Private mSavedRawLength As Long
     Private mHaveSavedState As Boolean
@@ -108,6 +114,11 @@ Class IcoEditorDesigner
     Private mHaveDragAnchor As Boolean
 
     Private mCanvas As HtmlElement
+    Private mHeading As HtmlElement
+    Private mHotspotPanel As HtmlElement
+    Private mHotspotXInput As HtmlElement, mHotspotYInput As HtmlElement
+    Private mHotspotButton As HtmlElement
+    Private mHotspotMarker As HtmlElement
     Private mGrid As HtmlElement
     Private mGridButton As HtmlElement
     Private mSelectionOverlay As HtmlElement
@@ -149,6 +160,9 @@ Class IcoEditorDesigner
     Private mRedoMasks(0 To 31) As Long
     Private mUndoLoaded(0 To 31) As Boolean
     Private mRedoLoaded(0 To 31) As Boolean
+    ' Hotspots are part of every undo entry, including image transforms.
+    Private mUndoHotX(0 To 31, 0 To 6) As Long, mUndoHotY(0 To 31, 0 To 6) As Long
+    Private mRedoHotX(0 To 31, 0 To 6) As Long, mRedoHotY(0 To 31, 0 To 6) As Long
     Private mUndoHead As Long, mRedoHead As Long
     Private mUndoCount As Long, mRedoCount As Long
 
@@ -168,8 +182,12 @@ Class IcoEditorDesigner
     Private WithEvents ToolFilledEllipse As DesignerToolboxItem
     Private WithEvents ToolGradient As DesignerToolboxItem
 
-    Public Sub New(ByVal Addin As IcoEditorAddin)
+    Public Sub New(ByVal Addin As IcoEditorAddin, Optional ByVal isCursor As Boolean = False)
         Set Me.Addin = Addin
+        mDefaultCursor = isCursor
+        mIsCursor = isCursor
+        ReDim mHotX(0 To ICON_LAYERS - 1)
+        ReDim mHotY(0 To ICON_LAYERS - 1)
         mLayer = 2             ' 32x32
         mTool = TOOL_NONE
         mRed = 65: mGreen = 158: mBlue = 255: mAlpha = 255
@@ -231,6 +249,10 @@ Class IcoEditorDesigner
         ReDim mPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
         ReDim mSourceWidth(0 To ICON_LAYERS - 1)
         ReDim mSourceHeight(0 To ICON_LAYERS - 1)
+        ReDim mHotX(0 To ICON_LAYERS - 1)
+        ReDim mHotY(0 To ICON_LAYERS - 1)
+        mIsCursor = mDefaultCursor
+        mHotspotPicking = False
         mWasLoadedFromICO = False
         mIncludedMask = 0
         ' An externally opened icon starts at its largest included size.
@@ -254,7 +276,17 @@ Class IcoEditorDesigner
             ' of its first stroke can still serialize a valid ICO container.
             mIncludedMask = LayerBit(mLayer)
         Else
-            If DecodeIco(byteData, mPixels, mSourceWidth, mSourceHeight) Then
+            Select Case IconContainerType(byteData)
+                Case 1: mIsCursor = False
+                Case 2: mIsCursor = True
+            End Select
+            Dim decoded As Boolean
+            If mIsCursor Then
+                decoded = DecodeCur(byteData, mPixels, mSourceWidth, mSourceHeight, mHotX, mHotY)
+            Else
+                decoded = DecodeIco(byteData, mPixels, mSourceWidth, mSourceHeight)
+            End If
+            If decoded Then
                 mWasLoadedFromICO = True
                 Dim loadedLayer As Long
                 ' The scan runs smallest to largest, so the final present
@@ -282,13 +314,13 @@ Class IcoEditorDesigner
         PopulateToolbox
         Trace "OnFileDataChanged: complete; built=" & mBuilt & ", layer=" & IconSize(mLayer)
         If mInvalid Then
-            SetStatus "Unsupported/corrupt ICO: click New icon to replace it."
+            SetStatus "Unsupported/corrupt " & FileKindName() & ": click New to replace it."
         ElseIf fileLength = 0 Then
-            SetStatus "New blank icon: selected resolution is included; drawing updates it."
+            SetStatus "New blank " & FileKindName() & ": selected resolution is included."
         ElseIf SourceHasNonSquareFrame() Then
-            SetStatus "Imported non-square frame; missing sizes are previews only. Save keeps included resolutions."
+            SetStatus "Imported non-square frame; previews are not saved unless edited."
         Else
-            SetStatus "Imported ICO. Only ticked resolutions are saved; editing a preview adds its size."
+            SetStatus "Imported " & UCase$(FileKindName()) & ". Only included resolutions are saved; editing a preview adds its size."
         End If
     End Sub
 
@@ -384,7 +416,9 @@ ToolboxFailed:
     ' suggest that it is ready for painting until a tool is chosen.
     Private Sub UpdateCanvasCursor()
         If mCanvas Is Nothing Then Exit Sub
-        If mTool = TOOL_NONE Then
+        If mHotspotPicking Then
+            mCanvas.Properties.style.cursor = "crosshair"
+        ElseIf mTool = TOOL_NONE Then
             mCanvas.Properties.style.cursor = "default"
         Else
             mCanvas.Properties.style.cursor = "crosshair"
@@ -393,8 +427,10 @@ ToolboxFailed:
 
     Private Sub SelectTool(ByVal t As Long)
         If mDragging Then EndStroke
+        mHotspotPicking = False
         mTool = t
         UpdateCanvasCursor
+        UpdateHotspotUI
         If t = TOOL_SELECT_RECT Or t = TOOL_LASSO Then
             SetStatus "Drag to select. Drag inside selection to move; Ctrl+drag to copy."
         ElseIf t = TOOL_GRADIENT Then
@@ -490,15 +526,25 @@ NoBytes:
             mSavedPixels(i) = mPixels(i)
         Next
         mSavedIncludedMask = mIncludedMask
+        mSavedIsCursor = mIsCursor
+        For i = 0 To ICON_LAYERS - 1
+            mSavedHotX(i) = mHotX(i)
+            mSavedHotY(i) = mHotY(i)
+        Next
         mHaveSavedState = True
     End Sub
 
     Private Function IsAtSavedPixels() As Boolean
         If Not mHaveSavedState Then Exit Function
         If mIncludedMask <> mSavedIncludedMask Then Exit Function
+        If mIsCursor <> mSavedIsCursor Then Exit Function
         Dim layer As Long, p As Long, count As Long, base As Long
         For layer = 0 To ICON_LAYERS - 1
             If (mIncludedMask And LayerBit(layer)) <> 0 Then
+                If mIsCursor Then
+                    If mHotX(layer) <> mSavedHotX(layer) Then Exit Function
+                    If mHotY(layer) <> mSavedHotY(layer) Then Exit Function
+                End If
                 base = layer * ICON_SLOT
                 count = IconSize(layer) * IconSize(layer)
                 For p = 0 To count - 1
@@ -522,6 +568,12 @@ NoBytes:
         ' designer root, whose children can be replaced in one operation.
         DesignerHostSite.RootDomElement.Properties.innerHTML = ""
         Set mCanvas = Nothing
+        Set mHeading = Nothing
+        Set mHotspotPanel = Nothing
+        Set mHotspotXInput = Nothing
+        Set mHotspotYInput = Nothing
+        Set mHotspotButton = Nothing
+        Set mHotspotMarker = Nothing
         Set mGrid = Nothing
         mGridBuiltLayer = -1
         mGridBuiltZoom = -1
@@ -567,6 +619,11 @@ NoBytes:
               "#ico-canvas{display:block;position:relative;image-rendering:pixelated;cursor:default;max-width:none;max-height:none;user-select:none;-webkit-user-drag:none;flex:none;box-shadow:0 4px 10px #0008;touch-action:none;background-position:0 0;background-repeat:no-repeat;}" & _
               "#ico-pixel-grid{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden;box-sizing:border-box;}" & _
               "#ico-pixel-grid>svg{display:block;pointer-events:none;overflow:hidden;}" & _
+              "#ico-hotspot-marker{position:absolute;pointer-events:none;z-index:4;box-sizing:border-box;border:2px solid #ffdc55;box-shadow:0 0 0 1px #132035,inset 0 0 0 1px #132035;display:none;}" & _
+              "#ico-hotspot-row{display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:nowrap;}" & _
+              "#ico-hotspot-row label{font-size:12px;color:var(--themeAddinSecondaryForeColor,#b5c1d0);}" & _
+              "#ico-hotspot-row input{width:48px;min-width:0;height:30px;box-sizing:border-box;padding:3px 4px;border:1px solid var(--themeAddinBorderColor,#52627d);border-radius:4px;background:var(--themeAddinControlBackColor,#182333);color:var(--themeAddinForeColor,#e8eefb);font:12px 'Segoe UI',Arial,sans-serif;}" & _
+              "#ico-hotspot-row button{flex:1;min-width:0;padding:6px 4px;font-size:11px;white-space:nowrap;}" & _
               "#ico-canvas:focus,#ico-canvas:focus-visible{outline:none!important;}" & _
               "#ico-selection-overlay{position:absolute;pointer-events:none;z-index:2;box-sizing:border-box;display:none;will-change:transform;}" & _
               "#ico-selection-overlay.ico-selection-rect::before{content:'';position:absolute;inset:0;box-sizing:border-box;pointer-events:none;" & _
@@ -648,9 +705,8 @@ NoBytes:
             End With
         End With
 
-        With header.ChildDomElements.Add("ico-heading", "div")
-            .Properties.innerText = "ICO Designer"
-        End With
+        Set mHeading = header.ChildDomElements.Add("ico-heading", "div")
+        mHeading.Properties.innerText = "ICO Designer"
         Set controls = header.ChildDomElements.Add("ico-header-controls", "div")
         AddButton controls, "ico-new", "New", AddressOf NewClick
         AddButton controls, "ico-clear", "Clear", AddressOf ClearClick
@@ -690,6 +746,7 @@ NoBytes:
             Set mCanvas = holder.ChildDomElements.Add("ico-canvas", "div")
             Set mGrid = mCanvas.ChildDomElements.Add("ico-pixel-grid", "div")
             Set mSelectionOverlay = mCanvas.ChildDomElements.Add("ico-selection-overlay", "div")
+            Set mHotspotMarker = mCanvas.ChildDomElements.Add("ico-hotspot-marker", "div")
             With mCanvas
                 ' A non-focusable div never receives keyboard events.  With
                 ' tabIndex=0, clicking the pixel surface gives it DOM focus.
@@ -722,6 +779,40 @@ NoBytes:
                     End Select
                 End With
             Next
+            ' CUR hotspot controls appear only for cursor files.  Hotspots are
+            ' stored separately for each included image size.
+            Set mHotspotPanel = .ChildDomElements.Add("ico-hotspot-row", "div")
+            With mHotspotPanel
+                With .ChildDomElements.Add("ico-hotspot-label-x", "label")
+                    .Properties.innerText = "Hotspot X"
+                End With
+                Set mHotspotXInput = .ChildDomElements.Add("ico-hotspot-x", "input")
+                With mHotspotXInput
+                    .Properties.type = "number"
+                    .Properties.min = "0"
+                    .Properties.step = "1"
+                    .Properties.title = "Cursor hotspot X position (0-based pixels)"
+                    .AddEventListener("change", AddressOf HotspotXChanged)
+                End With
+                With .ChildDomElements.Add("ico-hotspot-label-y", "label")
+                    .Properties.innerText = "Y"
+                End With
+                Set mHotspotYInput = .ChildDomElements.Add("ico-hotspot-y", "input")
+                With mHotspotYInput
+                    .Properties.type = "number"
+                    .Properties.min = "0"
+                    .Properties.step = "1"
+                    .Properties.title = "Cursor hotspot Y position (0-based pixels)"
+                    .AddEventListener("change", AddressOf HotspotYChanged)
+                End With
+                Set mHotspotButton = .ChildDomElements.Add("ico-hotspot-pick", "button")
+                With mHotspotButton
+                    .Properties.type = "button"
+                    .Properties.title = "Click this, then click a pixel on the image to set its cursor hotspot"
+                    .Properties.innerText = "Pick"
+                    .AddEventListener("click", AddressOf HotspotPickClick)
+                End With
+            End With
             Set preview = .ChildDomElements.Add("ico-preview-wrap", "div")
             With preview
                 Set mPreviewLarge = .ChildDomElements.Add("ico-preview-large", "img")
@@ -914,12 +1005,19 @@ BuildUiFailed:
         Next
     End Function
 
+    Private Function FileKindName() As String
+        If mIsCursor Then Return "cursor"
+        Return "icon"
+    End Function
+
     ' Keep *all* context in the one footer: no duplicate title over canvas.
     Private Sub UpdateStatusBar()
         If Not mBuilt Then Exit Sub
         Dim gridText As String
         Dim sourceText As String
         If mGridEnabled Then gridText = "On" Else gridText = "Off"
+        Dim hotspotText As String
+        If mIsCursor Then hotspotText = "  |  Hotspot: " & mHotX(mLayer) & "," & mHotY(mLayer)
         If HasIncludedLayer(mLayer) Then
             If mWasLoadedFromICO And mSourceWidth(mLayer) > 0 Then
                 sourceText = "  |  Original: " & mSourceWidth(mLayer) & "×" & mSourceHeight(mLayer)
@@ -931,7 +1029,7 @@ BuildUiFailed:
         End If
         mStatus.Properties.innerText = IconSize(mLayer) & " × " & IconSize(mLayer) & _
             sourceText & _
-            "  |  Zoom: " & mZoom & "×" & _
+            "  |  Zoom: " & mZoom & "×" & hotspotText & _
             "  |  Tool: " & ToolName(mTool) & _
             "  |  Grid: " & gridText & _
             "  |  Undo: " & mUndoCount & " / Redo: " & mRedoCount & _
@@ -1064,7 +1162,7 @@ BuildUiFailed:
         mGridEnabled = Not mGridEnabled
         UpdateGridOverlay
         If mGridEnabled Then
-            SetStatus "Pixel grid shown on editor (not saved in the ICO)."
+            SetStatus "Pixel grid shown on editor (not saved in the image)."
         Else
             SetStatus "Pixel grid hidden."
         End If
@@ -1073,6 +1171,99 @@ BuildUiFailed:
     ' Expensive operation at 256x256: generate BMP + base64 only when
     ' needed, and avoid resending all six previews for every mousemove.
     ' force=True is used on release, zoom, resize and other explicit actions.
+    ' Hotspots are metadata: changing one must not rewrite any image pixels.
+    ' If a previously generated size is assigned a hotspot, it becomes a real
+    ' frame (the same promotion rule as painting on a generated preview).
+    Private Sub SetCursorHotspot(ByVal x As Long, ByVal y As Long)
+        If Not mIsCursor Or Not mReady Or mInvalid Then Exit Sub
+        Dim n As Long
+        n = IconSize(mLayer)
+        If x < 0 Then x = 0
+        If y < 0 Then y = 0
+        If x >= n Then x = n - 1
+        If y >= n Then y = n - 1
+        If x = mHotX(mLayer) And y = mHotY(mLayer) And HasIncludedLayer(mLayer) Then
+            UpdateHotspotUI
+            SetStatus "Hotspot already at " & x & "," & y & "."
+            Exit Sub
+        End If
+        PushUndoCurrent mLayer
+        mHotX(mLayer) = x
+        mHotY(mLayer) = y
+        IncludeLayer mLayer
+        RefreshDisplay
+        CommitEdit
+        SetStatus "Cursor hotspot set to " & x & "," & y & "."
+    End Sub
+
+    Private Sub HotspotPickClick(ByVal eventInfo As HtmlEventProperties)
+        If Not mIsCursor Then Exit Sub
+        If mDragging Then EndStroke
+        mHotspotPicking = Not mHotspotPicking
+        UpdateCanvasCursor
+        UpdateHotspotUI
+        If mHotspotPicking Then SetStatus "Click an image pixel to place the cursor hotspot."
+    End Sub
+
+    Private Sub HotspotXChanged(ByVal eventInfo As HtmlEventProperties)
+        If Not mIsCursor Then Exit Sub
+        If Not IsNumeric(mHotspotXInput.Properties.value) Then
+            UpdateHotspotUI
+            Exit Sub
+        End If
+        SetCursorHotspot CLng(mHotspotXInput.Properties.value), mHotY(mLayer)
+    End Sub
+
+    Private Sub HotspotYChanged(ByVal eventInfo As HtmlEventProperties)
+        If Not mIsCursor Then Exit Sub
+        If Not IsNumeric(mHotspotYInput.Properties.value) Then
+            UpdateHotspotUI
+            Exit Sub
+        End If
+        SetCursorHotspot mHotX(mLayer), CLng(mHotspotYInput.Properties.value)
+    End Sub
+
+    Private Sub UpdateHotspotOverlay()
+        If Not mBuilt Then Exit Sub
+        If Not mIsCursor Then
+            mHotspotMarker.Properties.style.display = "none"
+            Exit Sub
+        End If
+        mHotspotMarker.Properties.style.left = (mHotX(mLayer) * mZoom) & "px"
+        mHotspotMarker.Properties.style.top = (mHotY(mLayer) * mZoom) & "px"
+        mHotspotMarker.Properties.style.width = mZoom & "px"
+        mHotspotMarker.Properties.style.height = mZoom & "px"
+        If mZoom >= 3 Then
+            mHotspotMarker.Properties.style.display = "block"
+        Else
+            mHotspotMarker.Properties.style.display = "none"
+        End If
+    End Sub
+
+    Private Sub UpdateHotspotUI()
+        If Not mBuilt Then Exit Sub
+        If mIsCursor Then
+            mHeading.Properties.innerText = "CUR Designer"
+            mHotspotPanel.Properties.style.display = "flex"
+            mHotspotXInput.Properties.value = CStr(mHotX(mLayer))
+            mHotspotYInput.Properties.value = CStr(mHotY(mLayer))
+            mHotspotXInput.Properties.max = CStr(IconSize(mLayer) - 1)
+            mHotspotYInput.Properties.max = CStr(IconSize(mLayer) - 1)
+            If mHotspotPicking Then
+                mHotspotButton.Properties.innerText = "Click image"
+                mHotspotButton.Properties.className = "ico-grid-active"
+            Else
+                mHotspotButton.Properties.innerText = "Pick"
+                mHotspotButton.Properties.className = ""
+            End If
+        Else
+            mHeading.Properties.innerText = "ICO Designer"
+            mHotspotPanel.Properties.style.display = "none"
+            mHotspotPicking = False
+        End If
+        UpdateHotspotOverlay
+    End Sub
+
     Private Sub PaintBitmap(ByVal force As Boolean, ByVal wantPreviews As Boolean)
         If Not mBuilt Or Not mReady Then Exit Sub
         Dim tick As LongLong
@@ -1112,6 +1303,8 @@ BuildUiFailed:
         mCanvas.Properties.style.height = (n * mZoom) & "px"
         UpdateGridOverlay
         UpdateSelectionOverlay True
+        UpdateHotspotUI
+        UpdateCanvasCursor
         PaintBitmap True, True
         For i = 0 To 6
             Dim sizeCaption As String
@@ -1159,6 +1352,7 @@ BuildUiFailed:
         CancelZoomHold
         If index < 0 Or index >= ICON_LAYERS Then Exit Sub
         If mDragging Then EndStroke
+        mHotspotPicking = False
         If index <> mLayer Then ClearSelection
         mLayer = index
         mBitmapDirty = True
@@ -1374,6 +1568,7 @@ BadAlpha:
         mCanvas.Properties.style.height = side & "px"
         UpdateGridOverlay
         UpdateSelectionOverlay True
+        UpdateHotspotOverlay
         UpdateStatusBar
     End Sub
 
@@ -1622,7 +1817,40 @@ BadAlpha:
     End Sub
 
     ' Circular storage: no O(depth) re-shuffling of 256x256 snapshots.
+    Private Sub CaptureUndoHotspots(ByVal slot As Long)
+        Dim i As Long
+        For i = 0 To ICON_LAYERS - 1
+            mUndoHotX(slot, i) = mHotX(i)
+            mUndoHotY(slot, i) = mHotY(i)
+        Next
+    End Sub
+
+    Private Sub CaptureRedoHotspots(ByVal slot As Long)
+        Dim i As Long
+        For i = 0 To ICON_LAYERS - 1
+            mRedoHotX(slot, i) = mHotX(i)
+            mRedoHotY(slot, i) = mHotY(i)
+        Next
+    End Sub
+
+    Private Sub RestoreUndoHotspots(ByVal slot As Long)
+        Dim i As Long
+        For i = 0 To ICON_LAYERS - 1
+            mHotX(i) = mUndoHotX(slot, i)
+            mHotY(i) = mUndoHotY(slot, i)
+        Next
+    End Sub
+
+    Private Sub RestoreRedoHotspots(ByVal slot As Long)
+        Dim i As Long
+        For i = 0 To ICON_LAYERS - 1
+            mHotX(i) = mRedoHotX(slot, i)
+            mHotY(i) = mRedoHotY(slot, i)
+        Next
+    End Sub
+
     Private Sub PushUndoFrame(ByVal scope As Long, ByVal frame As Variant)
+        CaptureUndoHotspots mUndoHead
         mUndoFrames(mUndoHead) = frame
         mUndoScopes(mUndoHead) = scope
         mUndoMasks(mUndoHead) = mIncludedMask
@@ -1633,6 +1861,7 @@ BadAlpha:
     End Sub
 
     Private Sub PushRedoCurrent(ByVal scope As Long)
+        CaptureRedoHotspots mRedoHead
         mRedoFrames(mRedoHead) = Snapshot(scope)
         mRedoScopes(mRedoHead) = scope
         mRedoMasks(mRedoHead) = mIncludedMask
@@ -2151,6 +2380,24 @@ BadAlpha:
             SetStatus "Cannot draw: ICO data is not ready."
             Exit Sub
         End If
+        If mIsCursor And mHotspotPicking Then
+            Dim hotButton As Variant, hotX As Long, hotY As Long
+            hotButton = Empty
+            On Error Resume Next
+            hotButton = eventInfo.button
+            Err.Clear
+            On Error GoTo 0
+            If IsNumeric(hotButton) Then
+                If CLng(hotButton) <> 0 Then Exit Sub
+            End If
+            If CanvasXY(eventInfo, hotX, hotY) Then
+                mCanvasDownHandled = True
+                mHotspotPicking = False
+                UpdateCanvasCursor
+                SetCursorHotspot hotX, hotY
+            End If
+            Exit Sub
+        End If
         If mTool = TOOL_NONE Then
             SetStatus "Select a drawing tool from the toolbox first."
             Exit Sub
@@ -2423,7 +2670,11 @@ BadAlpha:
                 Erase ico   ' Original document had zero bytes.
             End If
         Else
-            ico = EncodeIco(mPixels, mIncludedMask)
+            If mIsCursor Then
+                ico = EncodeCur(mPixels, mIncludedMask, mHotX, mHotY)
+            Else
+                ico = EncodeIco(mPixels, mIncludedMask)
+            End If
         End If
         mLastWritten = ico
         mHasLastWritten = True
@@ -2431,14 +2682,14 @@ BadAlpha:
         DesignerHostSite.SetFileData ico
         mPushing = False
         If restoredSavedBytes Then
-            SetStatus "Restored exact saved ICO bytes."
+            SetStatus "Restored exact saved " & UCase$(FileKindName()) & " bytes."
         Else
             SetStatus "Updated " & IconSize(mLayer) & "×" & IconSize(mLayer) & " image — save project to keep changes."
         End If
         Exit Sub
 CommitFailed:
         mPushing = False
-        SetStatus "Unable to write ICO data: " & Err.Description
+        SetStatus "Unable to write " & UCase$(FileKindName()) & " data: " & Err.Description
     End Sub
 
     Private Sub UndoClick(ByVal eventInfo As HtmlEventProperties)
@@ -2455,6 +2706,7 @@ CommitFailed:
         RestoreSnapshot scope, mUndoFrames(mUndoHead)
         mIncludedMask = mUndoMasks(mUndoHead)
         mWasLoadedFromICO = mUndoLoaded(mUndoHead)
+        RestoreUndoHotspots mUndoHead
         mUndoFrames(mUndoHead) = Empty
         mUndoCount = mUndoCount - 1
         If scope >= 0 And scope <> mLayer Then
@@ -2475,6 +2727,7 @@ CommitFailed:
         Dim scope As Long
         scope = mRedoScopes(mRedoHead)
         ' Do not clear the redo stack when pushing a snapshot for Redo.
+        CaptureUndoHotspots mUndoHead
         mUndoFrames(mUndoHead) = Snapshot(scope)
         mUndoScopes(mUndoHead) = scope
         mUndoMasks(mUndoHead) = mIncludedMask
@@ -2485,6 +2738,7 @@ CommitFailed:
         RestoreSnapshot scope, mRedoFrames(mRedoHead)
         mIncludedMask = mRedoMasks(mRedoHead)
         mWasLoadedFromICO = mRedoLoaded(mRedoHead)
+        RestoreRedoHotspots mRedoHead
         mRedoFrames(mRedoHead) = Empty
         mRedoCount = mRedoCount - 1
         If scope >= 0 And scope <> mLayer Then
@@ -2645,7 +2899,26 @@ CommitFailed:
         Dim n As Long, base As Long, x As Long, y As Long, i As Long
         Dim xx As Long, yy As Long, value As Long, changed As Boolean
         Dim before() As Long, after() As Long
-        n = IconSize(mLayer): base = mLayer * ICON_SLOT
+        Dim nextHotX As Long, nextHotY As Long, oldHotX As Long, oldHotY As Long
+        n = IconSize(mLayer)
+        oldHotX = mHotX(mLayer): oldHotY = mHotY(mLayer)
+        nextHotX = oldHotX: nextHotY = oldHotY
+        If mIsCursor Then
+            Select Case operation
+                Case "flipH": nextHotX = n - 1 - oldHotX
+                Case "flipV": nextHotY = n - 1 - oldHotY
+                Case "rotateCW": nextHotX = n - 1 - oldHotY: nextHotY = oldHotX
+                Case "rotateCCW": nextHotX = oldHotY: nextHotY = n - 1 - oldHotX
+                Case "shiftL": nextHotX = oldHotX - 1
+                Case "shiftR": nextHotX = oldHotX + 1
+                Case "shiftU": nextHotY = oldHotY - 1
+                Case "shiftD": nextHotY = oldHotY + 1
+            End Select
+            If nextHotX < 0 Then nextHotX = 0
+            If nextHotY < 0 Then nextHotY = 0
+            If nextHotX >= n Then nextHotX = n - 1
+            If nextHotY >= n Then nextHotY = n - 1
+        End If: base = mLayer * ICON_SLOT
         ReDim before(0 To n * n - 1): ReDim after(0 To n * n - 1)
         For i = 0 To n * n - 1
             before(i) = mPixels(base + i)
@@ -2686,12 +2959,19 @@ CommitFailed:
         For i = 0 To n * n - 1
             If before(i) <> after(i) Then changed = True: Exit For
         Next
+        If mIsCursor Then
+            If nextHotX <> oldHotX Or nextHotY <> oldHotY Then changed = True
+        End If
         If Not changed Then
             SetStatus "No changes from " & operation & "."
             Exit Sub
         End If
         PushUndoCurrent mLayer
         ClearSelection
+        If mIsCursor Then
+            mHotX(mLayer) = nextHotX
+            mHotY(mLayer) = nextHotY
+        End If
         For i = 0 To n * n - 1
             mPixels(base + i) = after(i)
         Next
@@ -2779,6 +3059,10 @@ CommitFailed:
         End If
         PushUndoCurrent mLayer
         ClearSelection
+        If mIsCursor And Not HasIncludedLayer(mLayer) Then
+            mHotX(mLayer) = (mHotX(sourceLayer) * dstN) \ srcN
+            mHotY(mLayer) = (mHotY(sourceLayer) * dstN) \ srcN
+        End If
         For i = 0 To dstN * dstN - 1
             mPixels(dstBase + i) = after(i)
         Next
@@ -2793,7 +3077,7 @@ CommitFailed:
     Private Sub ClearClick(ByVal eventInfo As HtmlEventProperties)
         If mDragging Then EndStroke
         If mInvalid Then
-            SetStatus "Cannot clear unsupported ICO. Use New first."
+            SetStatus "Cannot clear unsupported file. Use New first."
             Exit Sub
         End If
         Dim i As Long, base As Long, count As Long, anyPixels As Boolean
@@ -2822,9 +3106,9 @@ CommitFailed:
         ' Host.ShowMessageBox returns 0 for Yes (as per the Host API).
         ' Any other response, including dismissal, cancels the operation.
         If Addin.Host.ShowMessageBox( _
-                "Create a new blank icon?" & vbCrLf & vbCrLf & _
-                "This will discard the current icon and its undo/redo history.", _
-                "yes|no", "ICO Designer") <> 0 Then
+                "Create a new blank " & FileKindName() & "?" & vbCrLf & vbCrLf & _
+                "This will discard the current image and its undo/redo history.", _
+                "yes|no", "ICO/CUR Designer") <> 0 Then
             SetStatus "New icon cancelled."
             Exit Sub
         End If
@@ -2835,6 +3119,9 @@ CommitFailed:
         ReDim mPixels(0 To ICON_LAYERS * ICON_SLOT - 1)
         ReDim mSourceWidth(0 To ICON_LAYERS - 1)
         ReDim mSourceHeight(0 To ICON_LAYERS - 1)
+        ReDim mHotX(0 To ICON_LAYERS - 1)
+        ReDim mHotY(0 To ICON_LAYERS - 1)
+        mHotspotPicking = False
         mWasLoadedFromICO = False
         mIncludedMask = LayerBit(mLayer) ' One valid blank frame, not seven.
         mInvalid = False
@@ -2844,7 +3131,7 @@ CommitFailed:
         Trace "new icon confirmed"
         RefreshDisplay
         CommitEdit
-        SetStatus "New blank icon created. Previous history was discarded."
+        SetStatus "New blank " & FileKindName() & " created. Previous history was discarded."
     End Sub
 
     Private Sub CopyAllClick(ByVal eventInfo As HtmlEventProperties)
@@ -2864,8 +3151,14 @@ CommitFailed:
         For i = 0 To UBound(source)
             source(i) = mPixels(base + i)
         Next
+        Dim sourceHotX As Long, sourceHotY As Long
+        sourceHotX = mHotX(mLayer): sourceHotY = mHotY(mLayer)
         For i = 0 To ICON_LAYERS - 1
             destN = IconSize(i)
+            If mIsCursor Then
+                mHotX(i) = (sourceHotX * destN) \ srcN
+                mHotY(i) = (sourceHotY * destN) \ srcN
+            End If
             base = i * ICON_SLOT
             For y = 0 To destN - 1
                 For x = 0 To destN - 1
